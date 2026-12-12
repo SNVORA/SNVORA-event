@@ -1,14 +1,20 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbCreateReview, dbGetReviews } from "@/lib/db/service";
+import { verifySameOrigin } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const providerId = searchParams.get("providerId");
   const session = await getSessionPayload();
 
+  if (!providerId && !session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const reviews = await dbGetReviews({
     providerId,
+    customerId: !providerId && session?.role === "customer" ? session.userId : undefined,
     includeHidden: session?.role === "admin",
   });
 
@@ -16,6 +22,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json(
@@ -39,9 +49,10 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!body.comment?.trim()) {
+    const cleanComment = typeof body.comment === "string" ? body.comment.trim() : "";
+    if (!cleanComment || cleanComment.length > 1000) {
       return NextResponse.json(
-        { error: "Please write a short review comment." },
+        { error: "Please write a review comment (up to 1000 characters)." },
         { status: 400 }
       );
     }
@@ -49,7 +60,7 @@ export async function POST(request: Request) {
     const result = await dbCreateReview(session.userId, {
       bookingId: body.bookingId,
       rating,
-      comment: body.comment,
+      comment: cleanComment,
     });
 
     if ("error" in result) {

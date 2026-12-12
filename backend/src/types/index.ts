@@ -114,6 +114,7 @@ export interface BookingRecord {
   providerNetAmount: number;
   paymentGatewayStatus: PaymentGatewayStatus;
   razorpayOrderId?: string;
+  razorpayPaymentId?: string;
   createdAt: string;
   updatedAt: string;
 }

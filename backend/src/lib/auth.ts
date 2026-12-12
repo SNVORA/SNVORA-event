@@ -1,30 +1,98 @@
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import { cookies } from "next/headers";
+import { getSupabaseAdmin } from "@/lib/db/supabase-client";
+import { readDatabase } from "@/lib/db/store";
 import { SafeUser, UserRecord, UserRole } from "@/types";
 
+const scryptAsync = promisify(crypto.scrypt);
+
 const SESSION_COOKIE_NAME = "snvora_session";
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 3; // 3 days
+const DEV_FALLBACK_SECRET = "snvora-local-dev-secret-change-in-production-32chars";
+const DUMMY_PASSWORD_HASH =
+  "00000000000000000000000000000000:" + "0".repeat(128);
 
 function getSessionSecret(): string {
-  return (
-    process.env.SNVORA_SESSION_SECRET ||
-    "snvora-local-dev-secret-change-in-production-32chars"
-  );
+  const configured = process.env.SNVORA_SESSION_SECRET?.trim();
+  if (configured && configured.length >= 32 && configured !== DEV_FALLBACK_SECRET) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SNVORA_SESSION_SECRET must be configured with at least 32 characters in production."
+    );
+  }
+  return configured || DEV_FALLBACK_SECRET;
+}
+
+export function sanitizeRedirectPath(
+  candidate?: string | null,
+  fallback = "/dashboard/customer"
+): string {
+  if (!candidate) return fallback;
+  const trimmed = candidate.trim();
+  if (/^\/(?!\/)[^\\]*$/.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+export function isValidImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  if (
+    trimmed.startsWith("/api/uploads/") ||
+    trimmed.startsWith("/uploads/") ||
+    trimmed.startsWith("/images/")
+  ) {
+    return !trimmed.includes("..");
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  const derived = crypto.scryptSync(password.slice(0, 128), salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = (await scryptAsync(password.slice(0, 128), salt, 64)) as Buffer;
+  return `${salt}:${derived.toString("hex")}`;
+}
+
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (!password || password.length > 128) return false;
   const [salt, keyHex] = storedHash.split(":");
   if (!salt || !keyHex) return false;
   const derived = crypto.scryptSync(password, salt, 64);
   const keyBuf = Buffer.from(keyHex, "hex");
   if (derived.length !== keyBuf.length) return false;
   return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export async function verifyPasswordAsync(
+  password: string,
+  storedHash: string
+): Promise<boolean> {
+  if (!password || password.length > 128) return false;
+  const [salt, keyHex] = storedHash.split(":");
+  if (!salt || !keyHex) return false;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  const keyBuf = Buffer.from(keyHex, "hex");
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export async function runDummyPasswordCheck(password: string): Promise<void> {
+  await verifyPasswordAsync(password.slice(0, 128), DUMMY_PASSWORD_HASH).catch(() => {});
 }
 
 export interface SessionPayload {
@@ -96,10 +164,49 @@ export async function clearSessionCookie(): Promise<void> {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
+/**
+ * Verifies the HMAC session cookie AND validates the user is still active with matching role in DB.
+ */
 export async function getSessionPayload(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(token);
+  const parsed = verifySessionToken(token);
+  if (!parsed) return null;
+
+  const supabase = getSupabaseAdmin();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, role, email, is_active")
+      .eq("id", parsed.userId)
+      .maybeSingle();
+
+    if (error || !data || !data.is_active || data.role !== parsed.role) {
+      return null;
+    }
+    return {
+      userId: String(data.id),
+      role: data.role as UserRole,
+      email: String(data.email),
+      exp: parsed.exp,
+    };
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    return null;
+  }
+
+  const db = readDatabase();
+  const user = db.users.find((u) => u.id === parsed.userId);
+  if (!user || !user.isActive || user.role !== parsed.role) {
+    return null;
+  }
+  return {
+    userId: user.id,
+    role: user.role,
+    email: user.email,
+    exp: parsed.exp,
+  };
 }
 
 export function toSafeUser(user: UserRecord): SafeUser {
