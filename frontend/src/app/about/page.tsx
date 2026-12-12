@@ -41,9 +41,9 @@ export default function AboutPage() {
               roof.
             </p>
             <p className="mt-4 text-sm leading-relaxed text-slate-600 sm:text-base">
-              Starting with major Indian celebration hubs including Mumbai, Delhi NCR,
-              Bengaluru, Jaipur, Udaipur, Hyderabad, and Pune, SNVORA is built to scale
-              into Tier-2 and Tier-3 cities across India.
+              Launching across West Bengal — including Kolkata, Asansol, Durgapur,
+              Bardhaman, Howrah, and Kharagpur — SNVORA is built to expand rapidly
+              into celebration hubs across India.
             </p>
           </div>
 

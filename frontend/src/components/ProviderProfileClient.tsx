@@ -26,8 +26,11 @@ interface Props {
 }
 
 export function ProviderProfileClient({ provider, reviews }: Props) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const todayIst = new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Kolkata",
+  });
 
   const [saved, setSaved] = useState(false);
   const [selectedService, setSelectedService] = useState(
@@ -80,10 +83,19 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (authLoading) return;
     setStatusMsg(null);
 
     if (!user) {
       router.push(`/login?redirect=/providers/${provider.id}`);
+      return;
+    }
+
+    if (user.role !== "customer") {
+      setStatusMsg({
+        type: "error",
+        text: "Please sign in with a Customer account to send a booking or enquiry request.",
+      });
       return;
     }
 
@@ -102,7 +114,6 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
           guestCount: Number(guestCount) || undefined,
           notes,
           requestType,
-          totalDealAmount: dealAmount,
         }),
       });
       const data = (await res.json()) as { message?: string; error?: string };
@@ -276,6 +287,9 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
                       onClick={() => {
                         setSelectedService(srv.title);
                         setDealAmount(srv.price);
+                        document
+                          .getElementById("booking-form")
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
                       }}
                       className="mt-1.5 text-xs font-semibold text-plum-700 underline hover:text-plum-950"
                     >
@@ -314,11 +328,12 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
                       </div>
                     </div>
                     <p className="mt-2 text-sm text-slate-700">{rev.comment}</p>
-                    <p className="mt-2 text-[11px] text-slate-400">
+                    <p className="mt-2 text-[11px] text-slate-500">
                       {new Date(rev.createdAt).toLocaleDateString("en-IN", {
                         day: "numeric",
                         month: "short",
                         year: "numeric",
+                        timeZone: "Asia/Kolkata",
                       })}
                     </p>
                   </div>
@@ -329,7 +344,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
         </div>
 
         {/* Right Column: Sticky Booking / Enquiry Form */}
-        <aside className="lg:col-span-5">
+        <aside id="booking-form" className="lg:col-span-5">
           <div className="sticky top-24 rounded-3xl border border-lavender-200 bg-white p-6 shadow-card-hover">
             <div className="flex items-center justify-between border-b border-lavender-100 pb-4">
               <div>
@@ -406,6 +421,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
                   <label className="snvora-label">Event Date</label>
                   <input
                     type="date"
+                    min={todayIst}
                     required
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
@@ -443,16 +459,14 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
 
               <div>
                 <label className="snvora-label">
-                  Estimated / Agreed Deal Budget (₹)
+                  Estimated Package Rate (₹)
                 </label>
-                <input
-                  type="number"
-                  min={1000}
-                  required
-                  value={dealAmount}
-                  onChange={(e) => setDealAmount(Number(e.target.value) || 0)}
-                  className="snvora-input"
-                />
+                <div className="rounded-xl border border-lavender-200 bg-lavender-50/70 px-4 py-2.5 text-sm font-semibold text-plum-950">
+                  {formatINR(dealAmount)}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Base package estimate — final agreed amount is confirmed by the provider on acceptance.
+                </p>
               </div>
 
               <div>
@@ -520,7 +534,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
 
               <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-slate-500">
                 <ShieldCheck className="h-3.5 w-3.5 text-plum-700" />
-                <span>Razorpay-ready checkout • No fake charges</span>
+                <span>Transparent 2% SNVORA fee • Verified booking workflow</span>
               </p>
             </form>
           </div>

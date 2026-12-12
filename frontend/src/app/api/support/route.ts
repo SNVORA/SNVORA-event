@@ -1,7 +1,20 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbCreateSupportTicket, dbGetSupportTickets } from "@/lib/db/service";
+import {
+  checkRateLimit,
+  getClientIp,
+  isValidEmail,
+  verifySameOrigin,
+} from "@/lib/rate-limit";
 import { SupportTicketRecord } from "@/types";
+
+const ALLOWED_TICKET_CATEGORIES = new Set<SupportTicketRecord["category"]>([
+  "general",
+  "booking_support",
+  "complaint",
+  "provider_onboarding",
+]);
 
 export async function GET() {
   const session = await getSessionPayload();
@@ -18,6 +31,19 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
+  const ip = getClientIp(request);
+  const rate = checkRateLimit(`support:ip:${ip}`, 6, 15 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many support submissions. Please wait a few minutes." },
+      { status: 429 }
+    );
+  }
+
   const session = await getSessionPayload();
 
   try {
@@ -28,28 +54,39 @@ export async function POST(request: Request) {
       subject?: string;
       category?: SupportTicketRecord["category"];
       message?: string;
+      companyTrap?: string;
     };
 
-    if (
-      !body.name?.trim() ||
-      !body.email?.trim() ||
-      !body.subject?.trim() ||
-      !body.message?.trim()
-    ) {
+    // Honeypot bot check
+    if (body.companyTrap) {
+      return NextResponse.json({ message: "Thank you." }, { status: 201 });
+    }
+
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim() : "";
+    const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+
+    if (!name || !email || !isValidEmail(email) || !subject || !message) {
       return NextResponse.json(
-        { error: "Name, email, subject, and message are required." },
+        { error: "Name, valid email, subject, and message are required." },
         { status: 400 }
       );
     }
 
+    const category: SupportTicketRecord["category"] =
+      body.category && ALLOWED_TICKET_CATEGORIES.has(body.category)
+        ? body.category
+        : "general";
+
     const ticket = await dbCreateSupportTicket({
       userId: session?.userId,
-      name: body.name,
-      email: body.email,
-      phone: body.phone,
-      subject: body.subject,
-      category: body.category,
-      message: body.message,
+      name: name.slice(0, 100),
+      email: email.slice(0, 120),
+      phone: typeof body.phone === "string" ? body.phone.trim().slice(0, 20) : "",
+      subject: subject.slice(0, 160),
+      category,
+      message: message.slice(0, 3000),
     });
 
     return NextResponse.json(

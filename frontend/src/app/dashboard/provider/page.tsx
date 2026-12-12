@@ -78,8 +78,8 @@ export default function ProviderDashboardPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [meRes, bRes] = await Promise.all([
         fetch("/api/auth/me", { cache: "no-store" }),
@@ -117,14 +117,18 @@ export default function ProviderDashboardPage() {
         };
         setBookings(bData.bookings);
         setCommissions(bData.commissions);
-        const initialDeals: Record<string, number> = {};
-        for (const b of bData.bookings) {
-          initialDeals[b.id] = b.totalDealAmount;
-        }
-        setDealInputs(initialDeals);
+        setDealInputs((prev) => {
+          const next: Record<string, number> = { ...prev };
+          for (const b of bData.bookings) {
+            if (next[b.id] === undefined || !["enquiry", "pending"].includes(b.status)) {
+              next[b.id] = b.totalDealAmount;
+            }
+          }
+          return next;
+        });
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -138,23 +142,50 @@ export default function ProviderDashboardPage() {
     }
   }, [user, authLoading, loadData]);
 
-  async function updateBooking(bookingId: string, status: BookingStatus) {
-    const dealAmount = dealInputs[bookingId];
-    const res = await fetch(`/api/bookings/${bookingId}`, {
+  async function updateBooking(booking: BookingRecord, status: BookingStatus) {
+    const canEditAmount = ["enquiry", "pending"].includes(booking.status);
+    const dealAmount = canEditAmount
+      ? dealInputs[booking.id] ?? booking.totalDealAmount
+      : booking.totalDealAmount;
+
+    if (canEditAmount && status === "accepted" && dealAmount < 500) {
+      setBannerMsg("Agreed deal amount must be at least ₹500 to accept.");
+      return;
+    }
+
+    if (status === "accepted") {
+      const preview = calculateCommission(dealAmount);
+      if (
+        !window.confirm(
+          `Accept ${booking.bookingCode} at ${formatINR(preview.totalDealAmount)}?\nSNVORA 2% fee: ${formatINR(preview.commissionAmount)}\nYour Net: ${formatINR(preview.providerNetAmount)}`
+        )
+      ) {
+        return;
+      }
+    } else if (status === "rejected") {
+      if (!window.confirm(`Reject request ${booking.bookingCode}?`)) {
+        return;
+      }
+    }
+
+    const res = await fetch(`/api/bookings/${booking.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         status,
-        totalDealAmount: dealAmount,
+        totalDealAmount: canEditAmount ? dealAmount : undefined,
       }),
     });
     const data = (await res.json()) as { message?: string; error?: string };
     setBannerMsg(data.message || data.error || "Booking updated.");
-    await loadData();
+    await loadData(true);
   }
 
-  async function saveProviderPatch(payload: Partial<ProviderRecord>, msg: string) {
-    if (!provider) return;
+  async function saveProviderPatch(
+    payload: Partial<ProviderRecord>,
+    msg: string
+  ): Promise<boolean> {
+    if (!provider) return false;
     const res = await fetch(`/api/providers/${provider.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -163,9 +194,12 @@ export default function ProviderDashboardPage() {
     const data = (await res.json()) as { provider?: ProviderRecord; error?: string };
     if (res.ok && data.provider) {
       setProvider(data.provider);
+      setServices(data.provider.availableServices);
       setBannerMsg(msg);
+      return true;
     } else {
       setBannerMsg(data.error || "Update failed.");
+      return false;
     }
   }
 
@@ -175,6 +209,12 @@ export default function ProviderDashboardPage() {
     try {
       const nextUrls: string[] = [...provider.portfolioImages];
       for (const file of Array.from(e.target.files)) {
+        if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.type)) {
+          throw new Error("Only JPG, PNG, and WebP images are allowed.");
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error(`"${file.name}" exceeds the 5 MB size limit.`);
+        }
         const fd = new FormData();
         fd.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: fd });
@@ -197,25 +237,30 @@ export default function ProviderDashboardPage() {
   async function handleAddService(e: React.FormEvent) {
     e.preventDefault();
     if (!newSrvTitle.trim()) return;
+    const parsedPrice = Number(newSrvPrice);
     const updated: ProviderServicePackage[] = [
       ...services,
       {
         id: `srv-${Date.now()}`,
         title: newSrvTitle.trim(),
         description: newSrvDesc.trim() || "Custom service package",
-        price: Math.max(0, Number(newSrvPrice) || 15000),
+        price: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 15000,
         unit: newSrvUnit.trim() || "per event",
       },
     ];
-    setServices(updated);
-    setNewSrvTitle("");
-    setNewSrvDesc("");
-    await saveProviderPatch({ availableServices: updated }, "Service package added!");
+    const ok = await saveProviderPatch(
+      { availableServices: updated },
+      "Service package added!"
+    );
+    if (ok) {
+      setNewSrvTitle("");
+      setNewSrvDesc("");
+    }
   }
 
   async function handleRemoveService(id: string) {
+    if (!window.confirm("Remove this service package?")) return;
     const updated = services.filter((s) => s.id !== id);
-    setServices(updated);
     await saveProviderPatch({ availableServices: updated }, "Service package removed.");
   }
 
@@ -227,7 +272,6 @@ export default function ProviderDashboardPage() {
       body: JSON.stringify({
         fullName,
         phone,
-        city,
         currentPassword: currentPassword || undefined,
         newPassword: newPassword || undefined,
       }),
@@ -470,18 +514,27 @@ export default function ProviderDashboardPage() {
                           <label className="snvora-label">
                             Agreed Total Deal Amount (₹)
                           </label>
-                          <input
-                            type="number"
-                            min={500}
-                            value={currentDeal}
-                            onChange={(e) =>
-                              setDealInputs((prev) => ({
-                                ...prev,
-                                [bkg.id]: Number(e.target.value) || 0,
-                              }))
-                            }
-                            className="snvora-input"
-                          />
+                          {["enquiry", "pending"].includes(bkg.status) ? (
+                            <input
+                              type="number"
+                              min={500}
+                              value={currentDeal}
+                              onChange={(e) =>
+                                setDealInputs((prev) => ({
+                                  ...prev,
+                                  [bkg.id]: Number(e.target.value) || 0,
+                                }))
+                              }
+                              className="snvora-input"
+                            />
+                          ) : (
+                            <div className="rounded-xl border border-lavender-200 bg-lavender-50 px-3 py-2 text-sm font-bold text-plum-950">
+                              {formatINR(bkg.totalDealAmount)}{" "}
+                              <span className="text-[11px] font-normal text-slate-500">
+                                (Locked after acceptance)
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         <CommissionBreakdownCard
@@ -494,7 +547,7 @@ export default function ProviderDashboardPage() {
                             <>
                               <button
                                 type="button"
-                                onClick={() => updateBooking(bkg.id, "accepted")}
+                                onClick={() => updateBooking(bkg, "accepted")}
                                 className="inline-flex items-center gap-1.5 rounded-full bg-plum-800 px-4 py-2 text-xs font-semibold text-white hover:bg-plum-900"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -502,7 +555,7 @@ export default function ProviderDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => updateBooking(bkg.id, "rejected")}
+                                onClick={() => updateBooking(bkg, "rejected")}
                                 className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
@@ -513,7 +566,7 @@ export default function ProviderDashboardPage() {
                           {bkg.status === "accepted" && (
                             <button
                               type="button"
-                              onClick={() => updateBooking(bkg.id, "confirmed")}
+                              onClick={() => updateBooking(bkg, "confirmed")}
                               className="inline-flex items-center gap-1.5 rounded-full bg-plum-800 px-4 py-2 text-xs font-semibold text-white hover:bg-plum-900"
                             >
                               Mark Confirmed
@@ -522,7 +575,7 @@ export default function ProviderDashboardPage() {
                           {(bkg.status === "accepted" || bkg.status === "confirmed") && (
                             <button
                               type="button"
-                              onClick={() => updateBooking(bkg.id, "completed")}
+                              onClick={() => updateBooking(bkg, "completed")}
                               className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
                             >
                               Mark Completed
@@ -647,8 +700,8 @@ export default function ProviderDashboardPage() {
                       type="button"
                       onClick={() =>
                         saveProviderPatch(
-                          { profileImage: img, coverImage: img },
-                          "Profile & cover photo updated!"
+                          { coverImage: img },
+                          "Profile cover photo updated!"
                         )
                       }
                       className="font-semibold text-plum-800 hover:underline"
@@ -657,16 +710,18 @@ export default function ProviderDashboardPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        saveProviderPatch(
-                          {
-                            portfolioImages: provider.portfolioImages.filter(
-                              (_, i) => i !== idx
-                            ),
-                          },
+                      onClick={() => {
+                        if (!window.confirm("Remove this photo from your portfolio?")) {
+                          return;
+                        }
+                        const remaining = provider.portfolioImages.filter(
+                          (_, i) => i !== idx
+                        );
+                        void saveProviderPatch(
+                          { portfolioImages: remaining },
                           "Photo removed from portfolio."
-                        )
-                      }
+                        );
+                      }}
                       className="inline-flex items-center gap-1 text-rose-600 hover:underline"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -893,9 +948,15 @@ export default function ProviderDashboardPage() {
                     <p className="text-sm font-bold text-plum-950">
                       Deal: {formatINR(b.totalDealAmount)}
                     </p>
-                    <p className="text-xs text-emerald-700">
-                      Net: {formatINR(b.providerNetAmount)} (after 2% fee)
-                    </p>
+                    {b.status === "completed" ? (
+                      <p className="text-xs text-emerald-700">
+                        Net: {formatINR(b.providerNetAmount)} (after 2% fee)
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-500 capitalize">
+                        Closed ({b.status}) — No fee charged
+                      </p>
+                    )}
                   </div>
                 </div>
               ))

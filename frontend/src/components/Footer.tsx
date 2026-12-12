@@ -7,7 +7,7 @@ export function Footer() {
   const businessEmail = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || "snvora2231@gmail.com";
   const instagramUrl =
     process.env.NEXT_PUBLIC_INSTAGRAM_URL ||
-    "https://www.instagram.com/thesnvora.event?jplx=d3JpdmJ2OHF1emQx";
+    "https://www.instagram.com/thesnvora.event";
 
   return (
     <footer className="border-t border-plum-800/20 bg-plum-950 text-lavender-100">
@@ -151,7 +151,7 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-plum-800/60 pt-6 text-xs text-lavender-300/70 sm:flex-row">
           <p>© {new Date().getFullYear()} SNVORA Technologies Pvt. Ltd. All rights reserved.</p>
-          <p>Crafted for Indian Celebrations • Razorpay &amp; Supabase Architecture Ready</p>
+          <p>Crafted for Indian Celebrations • Every Celebration, One Destination</p>
         </div>
       </div>
     </footer>

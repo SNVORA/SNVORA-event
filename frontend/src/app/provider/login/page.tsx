@@ -63,6 +63,7 @@ export default function ProviderLoginPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="partner@yourbusiness.in"
@@ -77,6 +78,7 @@ export default function ProviderLoginPage() {
                 <input
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
@@ -100,21 +102,22 @@ export default function ProviderLoginPage() {
             </button>
           </form>
 
-          {process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN !== "false" && (
-            <div className="mt-5 rounded-xl bg-lavender-50 p-3 text-xs text-slate-600">
-              Demo Provider:{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail("velvetpetals@snvora.in");
-                  setPassword("Provider@123");
-                }}
-                className="font-semibold text-plum-800 underline"
-              >
-                Fill velvetpetals@snvora.in / Provider@123
-              </button>
-            </div>
-          )}
+          {process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true" &&
+            process.env.NODE_ENV !== "production" && (
+              <div className="mt-5 rounded-xl bg-lavender-50 p-3 text-xs text-slate-600">
+                Demo Provider:{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail("velvetpetals@snvora.in");
+                    setPassword("Provider@123");
+                  }}
+                  className="font-semibold text-plum-800 underline"
+                >
+                  Fill velvetpetals@snvora.in / Provider@123
+                </button>
+              </div>
+            )}
 
           <p className="mt-5 text-center text-xs text-slate-600">
             New to SNVORA?{" "}

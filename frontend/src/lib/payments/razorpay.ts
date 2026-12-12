@@ -78,6 +78,7 @@ export async function createRazorpayOrderStub(
       receipt: input.bookingCode,
       notes: input.notes || {},
     }),
+    signal: AbortSignal.timeout(10_000),
   });
 
   if (!response.ok) {

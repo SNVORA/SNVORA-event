@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbCreateBooking, dbGetBookingsForActor } from "@/lib/db/service";
+import { verifySameOrigin } from "@/lib/rate-limit";
 
 export async function GET() {
   const session = await getSessionPayload();
@@ -17,11 +18,22 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json(
       { error: "Please sign in as a customer to submit a booking or enquiry." },
       { status: 401 }
+    );
+  }
+
+  if (session.role !== "customer") {
+    return NextResponse.json(
+      { error: "Only customer accounts can submit booking or enquiry requests." },
+      { status: 403 }
     );
   }
 
@@ -36,27 +48,57 @@ export async function POST(request: Request) {
       guestCount?: number;
       notes?: string;
       requestType?: "enquiry" | "booking";
-      totalDealAmount?: number;
     };
 
-    if (!body.providerId || !body.eventDate || !body.eventCity || !body.eventType) {
+    const providerId = typeof body.providerId === "string" ? body.providerId.trim() : "";
+    const eventType = typeof body.eventType === "string" ? body.eventType.trim() : "";
+    const eventDate = typeof body.eventDate === "string" ? body.eventDate.trim() : "";
+    const eventCity = typeof body.eventCity === "string" ? body.eventCity.trim() : "";
+
+    if (!providerId || !eventDate || !eventCity || !eventType) {
       return NextResponse.json(
         { error: "Provider, event type, event date, and city are required." },
         { status: 400 }
       );
     }
 
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+      return NextResponse.json(
+        { error: "Please enter a valid event date (YYYY-MM-DD)." },
+        { status: 400 }
+      );
+    }
+
+    const todayIst = new Date().toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata",
+    });
+    if (eventDate < todayIst) {
+      return NextResponse.json(
+        { error: "Event date cannot be in the past." },
+        { status: 400 }
+      );
+    }
+
+    const guestCount =
+      typeof body.guestCount === "number" &&
+      Number.isFinite(body.guestCount) &&
+      body.guestCount > 0
+        ? Math.min(100_000, Math.round(body.guestCount))
+        : undefined;
+
+    // Deal amount is derived server-side from the provider's selected service or startingPrice
     const result = await dbCreateBooking(session.userId, {
-      providerId: body.providerId,
-      serviceName: body.serviceName,
-      eventType: body.eventType,
-      eventDate: body.eventDate,
-      eventCity: body.eventCity,
-      eventVenue: body.eventVenue,
-      guestCount: body.guestCount,
-      notes: body.notes,
-      requestType: body.requestType,
-      totalDealAmount: body.totalDealAmount,
+      providerId,
+      serviceName:
+        typeof body.serviceName === "string" ? body.serviceName.slice(0, 120) : undefined,
+      eventType: eventType.slice(0, 80),
+      eventDate,
+      eventCity: eventCity.slice(0, 80),
+      eventVenue:
+        typeof body.eventVenue === "string" ? body.eventVenue.slice(0, 200) : undefined,
+      guestCount,
+      notes: typeof body.notes === "string" ? body.notes.slice(0, 2000) : undefined,
+      requestType: body.requestType === "enquiry" ? "enquiry" : "booking",
     });
 
     if ("error" in result) {

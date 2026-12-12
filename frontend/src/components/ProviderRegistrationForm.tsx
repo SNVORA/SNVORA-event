@@ -58,8 +58,13 @@ export function ProviderRegistrationForm({
     setUploading(true);
     setError("");
     try {
-      const uploadedUrls: string[] = [];
       for (const file of Array.from(files)) {
+        if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.type)) {
+          throw new Error("Only JPG, PNG, and WebP images are allowed.");
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error(`"${file.name}" exceeds the 5 MB image size limit.`);
+        }
         const formData = new FormData();
         formData.append("file", file);
         const res = await fetch("/api/upload", {
@@ -70,9 +75,10 @@ export function ProviderRegistrationForm({
         if (!res.ok) {
           throw new Error(data.error || "Upload failed");
         }
-        if (data.url) uploadedUrls.push(data.url);
+        if (data.url) {
+          setPortfolioImages((prev) => [...prev, data.url!]);
+        }
       }
-      setPortfolioImages((prev) => [...prev, ...uploadedUrls]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Image upload failed.");
     } finally {

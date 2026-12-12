@@ -37,7 +37,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-lavender-200/80 bg-white/95 backdrop-blur-md">
-      <div className="snvora-container flex h-18 items-center justify-between py-3">
+      <div className="snvora-container flex h-[72px] items-center justify-between py-3">
         <Link href="/" className="shrink-0" onClick={() => setMobileOpen(false)}>
           <SnvoraLogo />
         </Link>
@@ -111,6 +111,7 @@ export function Navbar() {
           className="inline-flex items-center justify-center rounded-xl border border-lavender-200 p-2 text-plum-900 lg:hidden"
           onClick={() => setMobileOpen((v) => !v)}
           aria-label="Toggle navigation menu"
+          aria-expanded={mobileOpen}
         >
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>

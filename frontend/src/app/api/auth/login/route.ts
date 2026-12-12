@@ -1,8 +1,23 @@
 import { NextResponse } from "next/server";
-import { setSessionCookie, toSafeUser, verifyPassword } from "@/lib/auth";
+import {
+  runDummyPasswordCheck,
+  setSessionCookie,
+  toSafeUser,
+  verifyPasswordAsync,
+} from "@/lib/auth";
 import { dbFindUserByEmail } from "@/lib/db/service";
+import {
+  checkRateLimit,
+  getClientIp,
+  isValidEmail,
+  verifySameOrigin,
+} from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
   try {
     const body = (await request.json()) as {
       email?: string;
@@ -13,16 +28,35 @@ export async function POST(request: Request) {
     const email = body.email?.trim().toLowerCase() || "";
     const password = body.password || "";
 
-    if (!email || !password) {
+    if (!email || !isValidEmail(email) || !password || password.length > 128) {
       return NextResponse.json(
-        { error: "Email and password are required." },
+        { error: "Valid email and password are required." },
         { status: 400 }
+      );
+    }
+
+    const ip = getClientIp(request);
+    const ipLimit = checkRateLimit(`login:ip:${ip}`, 20, 10 * 60 * 1000);
+    const emailLimit = checkRateLimit(`login:email:${email}`, 10, 10 * 60 * 1000);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please wait a few minutes and try again." },
+        { status: 429 }
       );
     }
 
     const user = await dbFindUserByEmail(email);
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (!user) {
+      await runDummyPasswordCheck(password);
+      return NextResponse.json(
+        { error: "Invalid email or password." },
+        { status: 401 }
+      );
+    }
+
+    const valid = await verifyPasswordAsync(password, user.passwordHash);
+    if (!valid) {
       return NextResponse.json(
         { error: "Invalid email or password." },
         { status: 401 }

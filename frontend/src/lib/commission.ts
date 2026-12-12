@@ -4,14 +4,10 @@
  * Business Rule:
  * SNVORA charges a flat 2% commission on the TOTAL AGREED DEAL AMOUNT
  * for every successful deal generated through the platform (never only on advance).
- *
- * Example:
- * Total Deal Amount = ₹50,000
- * SNVORA Commission (2%) = ₹1,000
- * Provider Net Payable = ₹49,000 (before any other applicable charges)
  */
 
 export const SNVORA_COMMISSION_RATE = 0.02;
+export const MAX_DEAL_AMOUNT_INR = 1_000_000_000;
 
 export interface CommissionBreakdown {
   totalDealAmount: number;
@@ -22,8 +18,14 @@ export interface CommissionBreakdown {
 }
 
 export function calculateCommission(totalDealAmount: number): CommissionBreakdown {
-  const safeAmount = Number.isFinite(totalDealAmount) && totalDealAmount > 0 ? Math.round(totalDealAmount) : 0;
-  const commissionAmount = Math.round(safeAmount * SNVORA_COMMISSION_RATE);
+  const safeAmount =
+    Number.isFinite(totalDealAmount) && totalDealAmount > 0
+      ? Math.min(MAX_DEAL_AMOUNT_INR, Math.round(totalDealAmount))
+      : 0;
+  // Integer paise calculation avoids floating-point rounding drift
+  const totalPaise = safeAmount * 100;
+  const commissionPaise = Math.round((totalPaise * 2) / 100);
+  const commissionAmount = Math.round(commissionPaise / 100);
   const providerNetAmount = Math.max(0, safeAmount - commissionAmount);
 
   return {

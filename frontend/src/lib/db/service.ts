@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import { SupabaseClient } from "@supabase/supabase-js";
-import { hashPassword, toSafeUser, verifyPassword } from "@/lib/auth";
-import { calculateCommission } from "@/lib/commission";
 import {
-  generateBookingCode,
+  hashPasswordAsync,
+  toSafeUser,
+  verifyPasswordAsync,
+} from "@/lib/auth";
+import { calculateCommission, MAX_DEAL_AMOUNT_INR } from "@/lib/commission";
+import {
   generateId,
   readDatabase,
   updateDatabase,
@@ -33,13 +36,35 @@ const DEAL_ACTIVE_STATUSES = new Set<BookingStatus>([
   "completed",
 ]);
 
+function getDbClientOrThrowLocal(): SupabaseClient | null {
+  const supabase = getSupabaseAdmin();
+  if (!supabase && process.env.NODE_ENV === "production") {
+    throw new Error(
+      "Supabase is not configured. Production deployments require NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+    );
+  }
+  return supabase;
+}
+
+function buildBookingCode(): string {
+  const year = new Date().getFullYear();
+  const suffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+  return `SNV-${year}-${suffix}`;
+}
+
+function maskPublicCustomerName(fullName?: string): string {
+  const parts = (fullName || "Customer").trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return parts[0] || "Verified Customer";
+  return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
+}
+
 function mapUserRow(row: Record<string, unknown>): UserRecord {
   return {
     id: String(row.id),
     fullName: String(row.full_name),
-    email: String(row.email),
-    phone: String(row.phone),
-    passwordHash: String(row.password_hash),
+    email: row.email ? String(row.email) : "",
+    phone: row.phone ? String(row.phone) : "",
+    passwordHash: row.password_hash ? String(row.password_hash) : "",
     role: row.role as UserRole,
     city: String(row.city || ""),
     avatarUrl: row.avatar_url ? String(row.avatar_url) : undefined,
@@ -149,6 +174,9 @@ function mapBookingRow(
     razorpayOrderId: row.razorpay_order_id
       ? String(row.razorpay_order_id)
       : undefined,
+    razorpayPaymentId: row.razorpay_payment_id
+      ? String(row.razorpay_payment_id)
+      : undefined,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -186,15 +214,17 @@ function mapCommissionRow(
 function mapReviewRow(
   row: Record<string, unknown>,
   usersById: Map<string, UserRecord>,
-  providersById: Map<string, ProviderRecord>
+  providersById: Map<string, ProviderRecord>,
+  maskCustomer = false
 ): ReviewRecord {
   const customerId = String(row.customer_id);
   const providerId = String(row.provider_id);
+  const rawName = usersById.get(customerId)?.fullName || "Customer";
   return {
     id: String(row.id),
     bookingId: String(row.booking_id),
-    customerId,
-    customerName: usersById.get(customerId)?.fullName || "Customer",
+    customerId: maskCustomer ? "" : customerId,
+    customerName: maskCustomer ? maskPublicCustomerName(rawName) : rawName,
     providerId,
     providerBusinessName:
       providersById.get(providerId)?.businessName || "Provider",
@@ -227,6 +257,13 @@ let supabaseSeedInFlight: Promise<void> | null = null;
 
 async function ensureSupabaseSeeded(supabase: SupabaseClient): Promise<void> {
   if (supabaseSeedVerified) return;
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.SNVORA_SEED_DEMO !== "true"
+  ) {
+    supabaseSeedVerified = true;
+    return;
+  }
   if (supabaseSeedInFlight) {
     await supabaseSeedInFlight;
     return;
@@ -398,10 +435,21 @@ async function ensureSupabaseSeeded(supabase: SupabaseClient): Promise<void> {
   }
 }
 
-async function fetchSupabaseHydrationMaps(supabase: SupabaseClient) {
+async function fetchSupabaseHydrationMaps(
+  supabase: SupabaseClient,
+  opts?: { includeContactFields?: boolean }
+) {
   await ensureSupabaseSeeded(supabase);
+  const usersPromise = opts?.includeContactFields
+    ? supabase
+        .from("users")
+        .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
+    : supabase
+        .from("users")
+        .select("id, full_name, role, city, avatar_url, is_active, created_at");
+
   const [usersRes, catsRes, provsRes] = await Promise.all([
-    supabase.from("users").select("*"),
+    usersPromise,
     supabase.from("categories").select("*").order("sort_order", { ascending: true }),
     supabase.from("providers").select("*"),
   ]);
@@ -419,7 +467,7 @@ async function fetchSupabaseHydrationMaps(supabase: SupabaseClient) {
 }
 
 export async function dbGetCategories(): Promise<CategoryRecord[]> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     await ensureSupabaseSeeded(supabase);
     const { data } = await supabase
@@ -442,7 +490,7 @@ export async function dbGetProviders(filters?: {
   includeUnapproved?: boolean;
 }): Promise<ProviderRecord[]> {
   let providers: ProviderRecord[];
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const maps = await fetchSupabaseHydrationMaps(supabase);
     providers = maps.providers;
@@ -478,7 +526,7 @@ export async function dbGetProviderWithReviews(id: string): Promise<{
   provider: ProviderRecord | null;
   reviews: ReviewRecord[];
 }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const maps = await fetchSupabaseHydrationMaps(supabase);
     const provider = maps.providersById.get(id) || null;
@@ -490,7 +538,7 @@ export async function dbGetProviderWithReviews(id: string): Promise<{
       .eq("is_visible", true)
       .order("created_at", { ascending: false });
     const reviews = (revRows || []).map((r) =>
-      mapReviewRow(r, maps.usersById, maps.providersById)
+      mapReviewRow(r, maps.usersById, maps.providersById, true)
     );
     return { provider, reviews };
   }
@@ -500,19 +548,24 @@ export async function dbGetProviderWithReviews(id: string): Promise<{
   if (!provider) return { provider: null, reviews: [] };
   const reviews = db.reviews
     .filter((r) => r.providerId === id && r.isVisible)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((r) => ({
+      ...r,
+      customerId: "",
+      customerName: maskPublicCustomerName(r.customerName),
+    }));
   return { provider, reviews };
 }
 
 export async function dbFindUserByEmail(email: string): Promise<UserRecord | null> {
   const normalized = email.trim().toLowerCase();
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     await ensureSupabaseSeeded(supabase);
     const { data } = await supabase
       .from("users")
       .select("*")
-      .ilike("email", normalized)
+      .eq("email", normalized)
       .maybeSingle();
     return data ? mapUserRow(data) : null;
   }
@@ -524,15 +577,23 @@ export async function dbGetMe(userId: string): Promise<{
   user: SafeUser | null;
   provider: ProviderRecord | null;
 }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
-    const user = maps.usersById.get(userId);
-    if (!user || !user.isActive) return { user: null, provider: null };
-    const provider =
-      user.role === "provider"
-        ? maps.providers.find((p) => p.userId === user.id) || null
-        : null;
+    await ensureSupabaseSeeded(supabase);
+    const { data: userRow } = await supabase
+      .from("users")
+      .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
+      .eq("id", userId)
+      .maybeSingle();
+    if (!userRow || !userRow.is_active) return { user: null, provider: null };
+    const user = mapUserRow(userRow);
+    let provider: ProviderRecord | null = null;
+    if (user.role === "provider") {
+      const maps = await fetchSupabaseHydrationMaps(supabase, {
+        includeContactFields: true,
+      });
+      provider = maps.providers.find((p) => p.userId === user.id) || null;
+    }
     return { user: toSafeUser(user), provider };
   }
 
@@ -574,12 +635,21 @@ export async function dbRegisterUser(input: {
     return { error: "An account with this email address already exists.", status: 409 };
   }
 
-  const passwordHash = hashPassword(input.password);
+  const passwordHash = await hashPasswordAsync(input.password);
   const now = new Date().toISOString();
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
 
   if (supabase) {
     await ensureSupabaseSeeded(supabase);
+    let matchedCategory: CategoryRecord | undefined;
+    if (input.role === "provider") {
+      const cats = await dbGetCategories();
+      matchedCategory = cats.find((c) => c.slug === input.categorySlug);
+      if (!matchedCategory) {
+        return { error: "Selected service category does not exist.", status: 400 };
+      }
+    }
+
     const userId = crypto.randomUUID();
     const { data: userRow, error: userErr } = await supabase
       .from("users")
@@ -594,17 +664,16 @@ export async function dbRegisterUser(input: {
         is_active: true,
         created_at: now,
       })
-      .select("*")
+      .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
       .single();
 
     if (userErr || !userRow) {
-      return { error: userErr?.message || "Registration failed.", status: 500 };
+      console.error("User register error:", userErr?.message);
+      return { error: "Unable to create account. Please try again.", status: 500 };
     }
 
-    if (input.role === "provider") {
-      const cats = await dbGetCategories();
-      const cat = cats.find((c) => c.slug === input.categorySlug);
-      const fallbackImg = cat?.imageUrl || "/images/service-decoration.jpg";
+    if (input.role === "provider" && matchedCategory) {
+      const fallbackImg = matchedCategory.imageUrl || "/images/service-decoration.jpg";
       const portfolio =
         input.portfolioImages && input.portfolioImages.length > 0
           ? input.portfolioImages
@@ -621,18 +690,18 @@ export async function dbRegisterUser(input: {
           : [
               {
                 id: generateId("srv"),
-                title: `${cat?.name || "Event"} Signature Package`,
+                title: `${matchedCategory.name} Signature Package`,
                 description: (input.description || "").trim().slice(0, 140),
                 price: Number(input.startingPrice) || 25000,
                 unit: "per event",
               },
             ];
 
-      await supabase.from("providers").insert({
+      const { error: provErr } = await supabase.from("providers").insert({
         id: crypto.randomUUID(),
         user_id: userId,
         business_name: input.businessName!.trim(),
-        category_slug: cat?.slug || input.categorySlug!,
+        category_slug: matchedCategory.slug,
         city: input.city,
         address: input.address!.trim(),
         description: input.description!.trim(),
@@ -649,6 +718,15 @@ export async function dbRegisterUser(input: {
         approval_status: "pending",
         created_at: now,
       });
+
+      if (provErr) {
+        console.error("Provider register rollback:", provErr.message);
+        await supabase.from("users").delete().eq("id", userId);
+        return {
+          error: "Unable to create provider profile. Please verify your details.",
+          status: 500,
+        };
+      }
     }
 
     return { user: mapUserRow(userRow) };
@@ -740,7 +818,7 @@ export async function dbUpdateUserAccount(
 ): Promise<{ user: SafeUser } | { error: string; status: number }> {
   const normalizedEmail = body.email?.trim().toLowerCase();
 
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const { data: row } = await supabase
       .from("users")
@@ -757,11 +835,25 @@ export async function dbUpdateUserAccount(
     if (body.phone?.trim()) updates.phone = body.phone.trim();
     if (body.city?.trim()) updates.city = body.city.trim();
 
-    if (normalizedEmail && normalizedEmail !== user.email.toLowerCase()) {
+    const changingEmail =
+      Boolean(normalizedEmail) && normalizedEmail !== user.email.toLowerCase();
+    if (changingEmail || body.newPassword) {
+      if (
+        !body.currentPassword ||
+        !(await verifyPasswordAsync(body.currentPassword, user.passwordHash))
+      ) {
+        return {
+          error: "Current password is required to change email or password.",
+          status: 400,
+        };
+      }
+    }
+
+    if (changingEmail && normalizedEmail) {
       const { data: dup } = await supabase
         .from("users")
         .select("id")
-        .ilike("email", normalizedEmail)
+        .eq("email", normalizedEmail)
         .neq("id", userId)
         .maybeSingle();
       if (dup) {
@@ -771,27 +863,38 @@ export async function dbUpdateUserAccount(
     }
 
     if (body.newPassword) {
-      if (
-        !body.currentPassword ||
-        !verifyPassword(body.currentPassword, user.passwordHash)
-      ) {
-        return { error: "Current password is incorrect.", status: 400 };
+      const minLen = user.role === "admin" ? 10 : 8;
+      if (body.newPassword.length < minLen || body.newPassword.length > 128) {
+        return {
+          error: `New password must be between ${minLen} and 128 characters.`,
+          status: 400,
+        };
       }
-      if (body.newPassword.length < 6) {
-        return { error: "New password must be at least 6 characters.", status: 400 };
-      }
-      updates.password_hash = hashPassword(body.newPassword);
+      updates.password_hash = await hashPasswordAsync(body.newPassword);
     }
 
     const { data: updated, error } = await supabase
       .from("users")
       .update(updates)
       .eq("id", userId)
-      .select("*")
+      .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
       .single();
     if (error || !updated) return { error: "Unable to update account.", status: 500 };
     return { user: toSafeUser(mapUserRow(updated)) };
   }
+
+  const verifiedLocalCurrent = body.currentPassword
+    ? await (async () => {
+        const currentDb = readDatabase();
+        const currentUser = currentDb.users.find((u) => u.id === userId);
+        return currentUser
+          ? verifyPasswordAsync(body.currentPassword!, currentUser.passwordHash)
+          : false;
+      })()
+    : false;
+  const newLocalHash = body.newPassword
+    ? await hashPasswordAsync(body.newPassword)
+    : undefined;
 
   return updateDatabase((db) => {
     const user = db.users.find((u) => u.id === userId);
@@ -799,7 +902,15 @@ export async function dbUpdateUserAccount(
     if (body.fullName?.trim()) user.fullName = body.fullName.trim();
     if (body.phone?.trim()) user.phone = body.phone.trim();
     if (body.city?.trim()) user.city = body.city.trim();
-    if (normalizedEmail && normalizedEmail !== user.email.toLowerCase()) {
+    const changingEmail =
+      Boolean(normalizedEmail) && normalizedEmail !== user.email.toLowerCase();
+    if ((changingEmail || body.newPassword) && !verifiedLocalCurrent) {
+      return {
+        error: "Current password is required to change email or password.",
+        status: 400,
+      };
+    }
+    if (changingEmail && normalizedEmail) {
       if (
         db.users.some(
           (u) => u.id !== userId && u.email.toLowerCase() === normalizedEmail
@@ -810,16 +921,14 @@ export async function dbUpdateUserAccount(
       user.email = normalizedEmail;
     }
     if (body.newPassword) {
-      if (
-        !body.currentPassword ||
-        !verifyPassword(body.currentPassword, user.passwordHash)
-      ) {
-        return { error: "Current password is incorrect.", status: 400 };
+      const minLen = user.role === "admin" ? 10 : 8;
+      if (body.newPassword.length < minLen || body.newPassword.length > 128) {
+        return {
+          error: `New password must be between ${minLen} and 128 characters.`,
+          status: 400,
+        };
       }
-      if (body.newPassword.length < 6) {
-        return { error: "New password must be at least 6 characters.", status: 400 };
-      }
-      user.passwordHash = hashPassword(body.newPassword);
+      user.passwordHash = newLocalHash!;
     }
     return { user: toSafeUser(user) };
   });
@@ -842,14 +951,9 @@ export async function dbUpdateProviderProfile(
     availableServices?: ProviderServicePackage[];
   }
 ): Promise<{ provider: ProviderRecord } | { error: string; status: number }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const maps = await fetchSupabaseHydrationMaps(supabase);
-    const existing = maps.providersById.get(providerId);
-    if (!existing) return { error: "Provider not found.", status: 404 };
-    if (actor.role !== "admin" && existing.userId !== actor.userId) {
-      return { error: "Forbidden", status: 403 };
-    }
 
     const updates: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
@@ -927,9 +1031,11 @@ export async function dbGetBookingsForActor(actor: {
   userId: string;
   role: UserRole;
 }): Promise<{ bookings: BookingRecord[]; commissions: CommissionRecord[] }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
     const [bkgRes, comRes] = await Promise.all([
       supabase.from("bookings").select("*").order("created_at", { ascending: false }),
       supabase.from("commissions").select("*").order("recorded_at", { ascending: false }),
@@ -989,9 +1095,11 @@ export async function dbGetBookingsForActor(actor: {
 }
 
 export async function dbGetBookingById(bookingId: string): Promise<BookingRecord | null> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
     const { data } = await supabase
       .from("bookings")
       .select("*")
@@ -1001,6 +1109,28 @@ export async function dbGetBookingById(bookingId: string): Promise<BookingRecord
   }
   const db = readDatabase();
   return db.bookings.find((b) => b.id === bookingId) || null;
+}
+
+function resolveInitialBookingPrice(
+  provider: ProviderRecord,
+  serviceName?: string
+): { resolvedServiceName: string; priceINR: number } {
+  const requested = serviceName?.trim();
+  const matched = requested
+    ? provider.availableServices.find(
+        (s) => s.title.trim().toLowerCase() === requested.toLowerCase()
+      )
+    : undefined;
+  if (matched) {
+    return {
+      resolvedServiceName: matched.title,
+      priceINR: matched.price > 0 ? matched.price : provider.startingPrice,
+    };
+  }
+  return {
+    resolvedServiceName: requested || `${provider.categoryName} Package`,
+    priceINR: provider.startingPrice,
+  };
 }
 
 export async function dbCreateBooking(
@@ -1015,37 +1145,41 @@ export async function dbCreateBooking(
     guestCount?: number;
     notes?: string;
     requestType?: "enquiry" | "booking";
-    totalDealAmount?: number;
   }
 ): Promise<{ booking: BookingRecord } | { error: string; status: number }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
     const customer = maps.usersById.get(customerId);
     const provider = maps.providersById.get(input.providerId);
-    if (!customer) return { error: "Customer account not found.", status: 404 };
+    if (!customer || customer.role !== "customer") {
+      return { error: "Customer account not found.", status: 404 };
+    }
     if (!provider || provider.approvalStatus !== "approved") {
       return { error: "Selected provider is unavailable.", status: 404 };
     }
+    if (provider.userId === customer.id) {
+      return { error: "You cannot book your own service listing.", status: 403 };
+    }
 
-    const { count } = await supabase
-      .from("bookings")
-      .select("*", { count: "exact", head: true });
     const reqType = input.requestType === "enquiry" ? "enquiry" : "booking";
-    const breakdown = calculateCommission(
-      Number(input.totalDealAmount) || provider.startingPrice
+    const { resolvedServiceName, priceINR } = resolveInitialBookingPrice(
+      provider,
+      input.serviceName
     );
+    const breakdown = calculateCommission(priceINR);
     const now = new Date().toISOString();
 
     const { data: inserted, error } = await supabase
       .from("bookings")
       .insert({
         id: crypto.randomUUID(),
-        booking_code: generateBookingCode(count || 0),
+        booking_code: buildBookingCode(),
         customer_id: customer.id,
         provider_id: provider.id,
-        service_name:
-          input.serviceName?.trim() || `${provider.categoryName} Package`,
+        service_name: resolvedServiceName,
         event_type: input.eventType.trim(),
         event_date: input.eventDate,
         event_city: input.eventCity.trim(),
@@ -1065,7 +1199,8 @@ export async function dbCreateBooking(
       .single();
 
     if (error || !inserted) {
-      return { error: error?.message || "Unable to create booking.", status: 500 };
+      console.error("Create booking error:", error?.message);
+      return { error: "Unable to create booking.", status: 500 };
     }
     return {
       booking: mapBookingRow(inserted, maps.usersById, maps.providersById),
@@ -1077,17 +1212,24 @@ export async function dbCreateBooking(
     const provider = db.providers.find(
       (p) => p.id === input.providerId && p.approvalStatus === "approved"
     );
-    if (!customer) return { error: "Customer account not found.", status: 404 };
+    if (!customer || customer.role !== "customer") {
+      return { error: "Customer account not found.", status: 404 };
+    }
     if (!provider) return { error: "Selected provider is unavailable.", status: 404 };
+    if (provider.userId === customer.id) {
+      return { error: "You cannot book your own service listing.", status: 403 };
+    }
 
     const reqType = input.requestType === "enquiry" ? "enquiry" : "booking";
-    const breakdown = calculateCommission(
-      Number(input.totalDealAmount) || provider.startingPrice
+    const { resolvedServiceName, priceINR } = resolveInitialBookingPrice(
+      provider,
+      input.serviceName
     );
+    const breakdown = calculateCommission(priceINR);
     const now = new Date().toISOString();
     const booking: BookingRecord = {
       id: generateId("bkg"),
-      bookingCode: generateBookingCode(db.bookings.length),
+      bookingCode: buildBookingCode(),
       customerId: customer.id,
       customerName: customer.fullName,
       customerPhone: customer.phone,
@@ -1095,8 +1237,7 @@ export async function dbCreateBooking(
       providerId: provider.id,
       providerBusinessName: provider.businessName,
       categoryName: provider.categoryName,
-      serviceName:
-        input.serviceName?.trim() || `${provider.categoryName} Package`,
+      serviceName: resolvedServiceName,
       eventType: input.eventType.trim(),
       eventDate: input.eventDate,
       eventCity: input.eventCity.trim(),
@@ -1119,6 +1260,112 @@ export async function dbCreateBooking(
   });
 }
 
+const PROVIDER_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
+  enquiry: ["enquiry", "pending", "accepted", "rejected", "cancelled"],
+  pending: ["pending", "accepted", "rejected", "cancelled"],
+  accepted: ["accepted", "confirmed", "completed", "cancelled"],
+  confirmed: ["confirmed", "completed", "cancelled"],
+  completed: ["completed"],
+  rejected: ["rejected"],
+  cancelled: ["cancelled"],
+};
+
+const CUSTOMER_CANCELLABLE = new Set<BookingStatus>([
+  "enquiry",
+  "pending",
+  "accepted",
+  "confirmed",
+]);
+
+function validateBookingTransition(params: {
+  actorRole: UserRole;
+  isProviderOwner: boolean;
+  isCustomerOwner: boolean;
+  isAdmin: boolean;
+  current: BookingRecord;
+  body: {
+    status?: BookingStatus;
+    totalDealAmount?: number;
+    advanceAmount?: number;
+  };
+}):
+  | {
+      nextStatus: BookingStatus;
+      nextDealAmount: number;
+      nextAdvanceAmount: number;
+    }
+  | { error: string; status: number } {
+  const { isProviderOwner, isCustomerOwner, isAdmin, current, body } = params;
+  const nextStatus = body.status || current.status;
+
+  if (isCustomerOwner && !isAdmin) {
+    if (body.totalDealAmount !== undefined || body.advanceAmount !== undefined) {
+      return { error: "Customers cannot modify deal amounts.", status: 403 };
+    }
+    if (nextStatus !== current.status) {
+      if (nextStatus !== "cancelled" || !CUSTOMER_CANCELLABLE.has(current.status)) {
+        return {
+          error: "Customers can only cancel active uncompleted bookings.",
+          status: 403,
+        };
+      }
+    }
+  } else if (isProviderOwner && !isAdmin) {
+    const allowed = PROVIDER_TRANSITIONS[current.status] || [];
+    if (!allowed.includes(nextStatus)) {
+      return {
+        error: `Cannot change booking status from ${current.status} to ${nextStatus}.`,
+        status: 400,
+      };
+    }
+    if (
+      body.totalDealAmount !== undefined &&
+      body.totalDealAmount !== current.totalDealAmount &&
+      !["enquiry", "pending"].includes(current.status)
+    ) {
+      return {
+        error: "Deal amount is locked once accepted. Contact SNVORA support for revisions.",
+        status: 403,
+      };
+    }
+  }
+
+  let nextDealAmount = current.totalDealAmount;
+  if (body.totalDealAmount !== undefined) {
+    if (!Number.isFinite(body.totalDealAmount) || body.totalDealAmount < 500) {
+      return {
+        error: "Deal amount must be at least ₹500.",
+        status: 400,
+      };
+    }
+    if (body.totalDealAmount > MAX_DEAL_AMOUNT_INR) {
+      return { error: "Deal amount exceeds supported maximum.", status: 400 };
+    }
+    nextDealAmount = calculateCommission(body.totalDealAmount).totalDealAmount;
+  }
+
+  if (DEAL_ACTIVE_STATUSES.has(nextStatus) && nextDealAmount < 500) {
+    return {
+      error: "Confirmed or accepted deals require an agreed amount of at least ₹500.",
+      status: 400,
+    };
+  }
+
+  let nextAdvanceAmount = current.advanceAmount;
+  if (body.advanceAmount !== undefined) {
+    const rounded = Math.round(body.advanceAmount);
+    if (!Number.isFinite(rounded) || rounded < 0 || rounded > nextDealAmount) {
+      return {
+        error: "Advance amount must be between ₹0 and the total deal amount.",
+        status: 400,
+      };
+    }
+    nextAdvanceAmount = rounded;
+  }
+
+  return { nextStatus, nextDealAmount, nextAdvanceAmount };
+}
+
 export async function dbUpdateBooking(
   bookingId: string,
   actor: { userId: string; role: UserRole },
@@ -1126,14 +1373,13 @@ export async function dbUpdateBooking(
     status?: BookingStatus;
     totalDealAmount?: number;
     advanceAmount?: number;
-    paymentGatewayStatus?: PaymentGatewayStatus;
-    razorpayOrderId?: string;
-    razorpayPaymentId?: string;
   }
 ): Promise<{ booking: BookingRecord } | { error: string; status: number }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
     const { data: bkgRow } = await supabase
       .from("bookings")
       .select("*")
@@ -1152,42 +1398,28 @@ export async function dbUpdateBooking(
     if (!isProviderOwner && !isCustomerOwner && !isAdmin) {
       return { error: "Forbidden", status: 403 };
     }
-    if (
-      isCustomerOwner &&
-      !isAdmin &&
-      body.status &&
-      body.status !== "cancelled"
-    ) {
-      return {
-        error: "Customers can only cancel an uncompleted booking.",
-        status: 403,
-      };
-    }
 
-    const nextDealAmount =
-      typeof body.totalDealAmount === "number" && body.totalDealAmount > 0
-        ? calculateCommission(body.totalDealAmount).totalDealAmount
-        : current.totalDealAmount;
-    const nextStatus = body.status || current.status;
+    const validated = validateBookingTransition({
+      actorRole: actor.role,
+      isProviderOwner,
+      isCustomerOwner,
+      isAdmin,
+      current,
+      body,
+    });
+    if ("error" in validated) return validated;
+
+    const { nextStatus, nextDealAmount, nextAdvanceAmount } = validated;
     const now = new Date().toISOString();
-
-    const updates: Record<string, unknown> = {
-      total_deal_amount: nextDealAmount,
-      status: nextStatus,
-      updated_at: now,
-    };
-    if (typeof body.advanceAmount === "number" && body.advanceAmount >= 0) {
-      updates.advance_amount = Math.round(body.advanceAmount);
-    }
-    if (body.paymentGatewayStatus) {
-      updates.payment_gateway_status = body.paymentGatewayStatus;
-    }
-    if (body.razorpayOrderId) updates.razorpay_order_id = body.razorpayOrderId;
-    if (body.razorpayPaymentId) updates.razorpay_payment_id = body.razorpayPaymentId;
 
     const { data: updatedRow, error } = await supabase
       .from("bookings")
-      .update(updates)
+      .update({
+        total_deal_amount: nextDealAmount,
+        advance_amount: nextAdvanceAmount,
+        status: nextStatus,
+        updated_at: now,
+      })
       .eq("id", bookingId)
       .select("*")
       .single();
@@ -1204,15 +1436,22 @@ export async function dbUpdateBooking(
       const breakdown = calculateCommission(nextDealAmount);
       const dealStatus = nextStatus === "completed" ? "completed" : "active";
       if (existingCom) {
-        await supabase
-          .from("commissions")
-          .update({
-            total_deal_amount: breakdown.totalDealAmount,
-            commission_amount: breakdown.commissionAmount,
-            provider_net_amount: breakdown.providerNetAmount,
-            deal_status: dealStatus,
-          })
-          .eq("booking_id", bookingId);
+        if (existingCom.settlement_status !== "settled") {
+          await supabase
+            .from("commissions")
+            .update({
+              total_deal_amount: breakdown.totalDealAmount,
+              commission_amount: breakdown.commissionAmount,
+              provider_net_amount: breakdown.providerNetAmount,
+              deal_status: dealStatus,
+            })
+            .eq("booking_id", bookingId);
+        } else {
+          await supabase
+            .from("commissions")
+            .update({ deal_status: dealStatus })
+            .eq("booking_id", bookingId);
+        }
       } else {
         await supabase.from("commissions").insert({
           id: crypto.randomUUID(),
@@ -1228,10 +1467,7 @@ export async function dbUpdateBooking(
           recorded_at: now,
         });
       }
-    } else if (
-      existingCom &&
-      (nextStatus === "cancelled" || nextStatus === "rejected")
-    ) {
+    } else if (existingCom) {
       await supabase
         .from("commissions")
         .update({ deal_status: "cancelled" })
@@ -1256,45 +1492,37 @@ export async function dbUpdateBooking(
     if (!isProviderOwner && !isCustomerOwner && !isAdmin) {
       return { error: "Forbidden", status: 403 };
     }
-    if (
-      isCustomerOwner &&
-      !isAdmin &&
-      body.status &&
-      body.status !== "cancelled"
-    ) {
-      return {
-        error: "Customers can only cancel an uncompleted booking.",
-        status: 403,
-      };
-    }
 
-    if (typeof body.totalDealAmount === "number" && body.totalDealAmount > 0) {
-      const breakdown = calculateCommission(body.totalDealAmount);
-      booking.totalDealAmount = breakdown.totalDealAmount;
-      booking.commissionRate = breakdown.commissionRate;
-      booking.commissionAmount = breakdown.commissionAmount;
-      booking.providerNetAmount = breakdown.providerNetAmount;
-    }
-    if (typeof body.advanceAmount === "number" && body.advanceAmount >= 0) {
-      booking.advanceAmount = Math.round(body.advanceAmount);
-    }
-    if (body.status) booking.status = body.status;
-    if (body.paymentGatewayStatus) {
-      booking.paymentGatewayStatus = body.paymentGatewayStatus;
-    }
-    if (body.razorpayOrderId) booking.razorpayOrderId = body.razorpayOrderId;
+    const validated = validateBookingTransition({
+      actorRole: actor.role,
+      isProviderOwner,
+      isCustomerOwner,
+      isAdmin,
+      current: booking,
+      body,
+    });
+    if ("error" in validated) return validated;
+
+    const breakdown = calculateCommission(validated.nextDealAmount);
+    booking.totalDealAmount = breakdown.totalDealAmount;
+    booking.commissionRate = breakdown.commissionRate;
+    booking.commissionAmount = breakdown.commissionAmount;
+    booking.providerNetAmount = breakdown.providerNetAmount;
+    booking.advanceAmount = validated.nextAdvanceAmount;
+    booking.status = validated.nextStatus;
     booking.updatedAt = new Date().toISOString();
 
     const existingCommission = db.commissions.find(
       (c) => c.bookingId === booking.id
     );
     if (DEAL_ACTIVE_STATUSES.has(booking.status) && booking.totalDealAmount > 0) {
-      const breakdown = calculateCommission(booking.totalDealAmount);
       const dealStatus = booking.status === "completed" ? "completed" : "active";
       if (existingCommission) {
-        existingCommission.totalDealAmount = breakdown.totalDealAmount;
-        existingCommission.commissionAmount = breakdown.commissionAmount;
-        existingCommission.providerNetAmount = breakdown.providerNetAmount;
+        if (existingCommission.settlementStatus !== "settled") {
+          existingCommission.totalDealAmount = breakdown.totalDealAmount;
+          existingCommission.commissionAmount = breakdown.commissionAmount;
+          existingCommission.providerNetAmount = breakdown.providerNetAmount;
+        }
         existingCommission.dealStatus = dealStatus;
       } else {
         db.commissions.push({
@@ -1314,13 +1542,142 @@ export async function dbUpdateBooking(
           recordedAt: new Date().toISOString(),
         });
       }
-    } else if (
-      existingCommission &&
-      (booking.status === "cancelled" || booking.status === "rejected")
-    ) {
+    } else if (existingCommission) {
       existingCommission.dealStatus = "cancelled";
     }
 
+    return { booking };
+  });
+}
+
+export async function dbRecordRazorpayOrder(
+  bookingId: string,
+  razorpayOrderId: string
+): Promise<boolean> {
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    const { error } = await supabase
+      .from("bookings")
+      .update({
+        razorpay_order_id: razorpayOrderId,
+        payment_gateway_status: "order_created",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId);
+    return !error;
+  }
+
+  return updateDatabase((db) => {
+    const booking = db.bookings.find((b) => b.id === bookingId);
+    if (!booking) return false;
+    booking.razorpayOrderId = razorpayOrderId;
+    booking.paymentGatewayStatus = "order_created";
+    booking.updatedAt = new Date().toISOString();
+    return true;
+  });
+}
+
+export async function dbConfirmOnlinePayment(
+  bookingId: string,
+  razorpayOrderId: string,
+  razorpayPaymentId: string
+): Promise<{ booking: BookingRecord } | { error: string; status: number }> {
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
+    const { data: row } = await supabase
+      .from("bookings")
+      .select("*")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (!row) return { error: "Booking not found.", status: 404 };
+    const current = mapBookingRow(row, maps.usersById, maps.providersById);
+
+    if (current.razorpayOrderId !== razorpayOrderId) {
+      return { error: "Razorpay order mismatch.", status: 400 };
+    }
+    if (current.status === "cancelled" || current.status === "rejected") {
+      return { error: "Cannot confirm payment on a closed booking.", status: 409 };
+    }
+    if (current.paymentGatewayStatus === "paid_online") {
+      return { booking: current };
+    }
+
+    const nextStatus: BookingStatus =
+      current.status === "completed" ? "completed" : "confirmed";
+    const now = new Date().toISOString();
+
+    const { data: updatedRow, error } = await supabase
+      .from("bookings")
+      .update({
+        status: nextStatus,
+        payment_gateway_status: "paid_online",
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: razorpayPaymentId,
+        updated_at: now,
+      })
+      .eq("id", bookingId)
+      .select("*")
+      .single();
+
+    if (error || !updatedRow) {
+      return { error: "Unable to record online payment.", status: 500 };
+    }
+
+    const breakdown = calculateCommission(current.totalDealAmount);
+    const dealStatus = nextStatus === "completed" ? "completed" : "active";
+    const { data: existingCom } = await supabase
+      .from("commissions")
+      .select("id")
+      .eq("booking_id", bookingId)
+      .maybeSingle();
+
+    if (existingCom) {
+      await supabase
+        .from("commissions")
+        .update({ deal_status: dealStatus })
+        .eq("booking_id", bookingId);
+    } else if (breakdown.totalDealAmount > 0) {
+      await supabase.from("commissions").insert({
+        id: crypto.randomUUID(),
+        booking_id: bookingId,
+        provider_id: current.providerId,
+        customer_id: current.customerId,
+        total_deal_amount: breakdown.totalDealAmount,
+        commission_rate: breakdown.commissionRate,
+        commission_amount: breakdown.commissionAmount,
+        provider_net_amount: breakdown.providerNetAmount,
+        deal_status: dealStatus,
+        settlement_status: "pending",
+        recorded_at: now,
+      });
+    }
+
+    return {
+      booking: mapBookingRow(updatedRow, maps.usersById, maps.providersById),
+    };
+  }
+
+  return updateDatabase((db) => {
+    const booking = db.bookings.find((b) => b.id === bookingId);
+    if (!booking) return { error: "Booking not found.", status: 404 };
+    if (booking.razorpayOrderId !== razorpayOrderId) {
+      return { error: "Razorpay order mismatch.", status: 400 };
+    }
+    if (booking.status === "cancelled" || booking.status === "rejected") {
+      return { error: "Cannot confirm payment on a closed booking.", status: 409 };
+    }
+    if (booking.paymentGatewayStatus === "paid_online") {
+      return { booking };
+    }
+
+    booking.status = booking.status === "completed" ? "completed" : "confirmed";
+    booking.paymentGatewayStatus = "paid_online";
+    booking.razorpayOrderId = razorpayOrderId;
+    booking.razorpayPaymentId = razorpayPaymentId;
+    booking.updatedAt = new Date().toISOString();
     return { booking };
   });
 }
@@ -1329,7 +1686,7 @@ export async function dbConfirmOnlinePaymentByOrder(
   razorpayOrderId: string,
   razorpayPaymentId: string
 ): Promise<boolean> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const { data: bkg } = await supabase
       .from("bookings")
@@ -1337,15 +1694,10 @@ export async function dbConfirmOnlinePaymentByOrder(
       .eq("razorpay_order_id", razorpayOrderId)
       .maybeSingle();
     if (!bkg) return false;
-    const res = await dbUpdateBooking(
+    const res = await dbConfirmOnlinePayment(
       String(bkg.id),
-      { userId: "system", role: "admin" },
-      {
-        status: "confirmed",
-        paymentGatewayStatus: "paid_online",
-        razorpayOrderId,
-        razorpayPaymentId,
-      }
+      razorpayOrderId,
+      razorpayPaymentId
     );
     return !("error" in res);
   }
@@ -1353,15 +1705,10 @@ export async function dbConfirmOnlinePaymentByOrder(
   const db = readDatabase();
   const bkg = db.bookings.find((b) => b.razorpayOrderId === razorpayOrderId);
   if (!bkg) return false;
-  const res = await dbUpdateBooking(
+  const res = await dbConfirmOnlinePayment(
     bkg.id,
-    { userId: "system", role: "admin" },
-    {
-      status: "confirmed",
-      paymentGatewayStatus: "paid_online",
-      razorpayOrderId,
-      razorpayPaymentId,
-    }
+    razorpayOrderId,
+    razorpayPaymentId
   );
   return !("error" in res);
 }
@@ -1370,7 +1717,7 @@ export async function dbGetSavedProviders(customerId: string): Promise<{
   savedProviderIds: string[];
   savedProviders: ProviderRecord[];
 }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const maps = await fetchSupabaseHydrationMaps(supabase);
     const { data } = await supabase
@@ -1396,10 +1743,20 @@ export async function dbGetSavedProviders(customerId: string): Promise<{
 
 export async function dbToggleSavedProvider(
   customerId: string,
-  providerId: string
-): Promise<{ saved: boolean }> {
-  const supabase = getSupabaseAdmin();
+  providerId: string,
+  mode: "toggle" | "remove" = "toggle"
+): Promise<{ saved: boolean } | { error: string; status: number }> {
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
+    const { data: prov } = await supabase
+      .from("providers")
+      .select("id, approval_status")
+      .eq("id", providerId)
+      .maybeSingle();
+    if (!prov || prov.approval_status !== "approved") {
+      return { error: "Provider not found.", status: 404 };
+    }
+
     const { data: existing } = await supabase
       .from("saved_providers")
       .select("id")
@@ -1407,24 +1764,40 @@ export async function dbToggleSavedProvider(
       .eq("provider_id", providerId)
       .maybeSingle();
     if (existing) {
-      await supabase.from("saved_providers").delete().eq("id", existing.id);
+      const { error } = await supabase
+        .from("saved_providers")
+        .delete()
+        .eq("id", existing.id);
+      if (error) return { error: "Unable to update saved list.", status: 500 };
       return { saved: false };
     }
-    await supabase.from("saved_providers").insert({
+    if (mode === "remove") {
+      return { saved: false };
+    }
+    const { error } = await supabase.from("saved_providers").insert({
       id: crypto.randomUUID(),
       customer_id: customerId,
       provider_id: providerId,
       created_at: new Date().toISOString(),
     });
+    if (error) return { error: "Unable to save provider.", status: 500 };
     return { saved: true };
   }
 
   return updateDatabase((db) => {
+    const prov = db.providers.find(
+      (p) => p.id === providerId && p.approvalStatus === "approved"
+    );
+    if (!prov) return { error: "Provider not found.", status: 404 };
+
     const idx = db.savedProviders.findIndex(
       (s) => s.customerId === customerId && s.providerId === providerId
     );
     if (idx >= 0) {
       db.savedProviders.splice(idx, 1);
+      return { saved: false };
+    }
+    if (mode === "remove") {
       return { saved: false };
     }
     db.savedProviders.push({
@@ -1439,9 +1812,11 @@ export async function dbToggleSavedProvider(
 
 export async function dbGetReviews(opts: {
   providerId?: string | null;
+  customerId?: string | null;
   includeHidden?: boolean;
 }): Promise<ReviewRecord[]> {
-  const supabase = getSupabaseAdmin();
+  const maskPublic = !opts.includeHidden && !opts.customerId;
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     const maps = await fetchSupabaseHydrationMaps(supabase);
     let query = supabase
@@ -1449,10 +1824,13 @@ export async function dbGetReviews(opts: {
       .select("*")
       .order("created_at", { ascending: false });
     if (opts.providerId) query = query.eq("provider_id", opts.providerId);
-    if (!opts.includeHidden) query = query.eq("is_visible", true);
+    if (opts.customerId) query = query.eq("customer_id", opts.customerId);
+    if (!opts.includeHidden && !opts.customerId) {
+      query = query.eq("is_visible", true);
+    }
     const { data } = await query;
     return (data || []).map((r) =>
-      mapReviewRow(r, maps.usersById, maps.providersById)
+      mapReviewRow(r, maps.usersById, maps.providersById, maskPublic)
     );
   }
 
@@ -1460,19 +1838,27 @@ export async function dbGetReviews(opts: {
   return db.reviews
     .filter((r) => {
       if (opts.providerId && r.providerId !== opts.providerId) return false;
-      if (!opts.includeHidden && !r.isVisible) return false;
+      if (opts.customerId && r.customerId !== opts.customerId) return false;
+      if (!opts.includeHidden && !opts.customerId && !r.isVisible) return false;
       return true;
     })
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((r) =>
+      maskPublic
+        ? { ...r, customerId: "", customerName: maskPublicCustomerName(r.customerName) }
+        : r
+    );
 }
 
 export async function dbCreateReview(
   customerId: string,
   input: { bookingId: string; rating: number; comment: string }
 ): Promise<{ review: ReviewRecord } | { error: string; status: number }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
     const { data: bkgRow } = await supabase
       .from("bookings")
       .select("*")
@@ -1616,9 +2002,9 @@ export async function dbCreateSupportTicket(input: {
   message: string;
 }): Promise<SupportTicketRecord> {
   const now = new Date().toISOString();
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("support_tickets")
       .insert({
         id: crypto.randomUUID(),
@@ -1635,7 +2021,10 @@ export async function dbCreateSupportTicket(input: {
       })
       .select("*")
       .single();
-    return mapTicketRow(data!);
+    if (error || !data) {
+      throw new Error(error?.message || "Unable to save support ticket.");
+    }
+    return mapTicketRow(data);
   }
 
   return updateDatabase((db) => {
@@ -1666,9 +2055,11 @@ export async function dbGetAdminOverview() {
   let reviews: ReviewRecord[];
   let supportTickets: SupportTicketRecord[];
 
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const maps = await fetchSupabaseHydrationMaps(supabase, {
+      includeContactFields: true,
+    });
     users = maps.users;
     categories = maps.categories;
     providers = maps.providers;
@@ -1778,28 +2169,31 @@ export async function dbRunAdminAction(body: {
   ticketStatus?: SupportTicketRecord["status"];
   adminNotes?: string;
 }): Promise<{ message: string } | { error: string; status: number }> {
-  const supabase = getSupabaseAdmin();
+  const supabase = getDbClientOrThrowLocal();
   if (supabase) {
     switch (body.action) {
       case "provider_approval": {
         if (!body.providerId || !body.approvalStatus) {
           return { error: "Provider or approval status missing.", status: 400 };
         }
-        await supabase
+        const { error } = await supabase
           .from("providers")
           .update({ approval_status: body.approvalStatus })
           .eq("id", body.providerId);
+        if (error) return { error: "Unable to update approval status.", status: 500 };
         return { message: `Provider marked as ${body.approvalStatus}.` };
       }
       case "provider_featured": {
         if (!body.providerId) return { error: "Provider not found.", status: 404 };
-        await supabase
+        const { error } = await supabase
           .from("providers")
           .update({ is_featured: Boolean(body.isFeatured) })
           .eq("id", body.providerId);
+        if (error) return { error: "Unable to update featured status.", status: 500 };
         return { message: "Featured status updated." };
       }
       case "toggle_user_active": {
+        if (!body.userId) return { error: "User ID missing.", status: 400 };
         const { data: user } = await supabase
           .from("users")
           .select("is_active, role")
@@ -1809,10 +2203,11 @@ export async function dbRunAdminAction(body: {
           return { error: "Cannot modify this user.", status: 400 };
         }
         const nextActive = !Boolean(user.is_active);
-        await supabase
+        const { error } = await supabase
           .from("users")
           .update({ is_active: nextActive })
           .eq("id", body.userId);
+        if (error) return { error: "Unable to update user account.", status: 500 };
         return { message: `Account ${nextActive ? "activated" : "suspended"}.` };
       }
       case "add_category": {
@@ -1824,6 +2219,9 @@ export async function dbRunAdminAction(body: {
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/(^-|-$)/g, "");
+        if (!slug) {
+          return { error: "Invalid category name.", status: 400 };
+        }
         const { data: dup } = await supabase
           .from("categories")
           .select("id")
@@ -1833,7 +2231,7 @@ export async function dbRunAdminAction(body: {
         const { count } = await supabase
           .from("categories")
           .select("*", { count: "exact", head: true });
-        await supabase.from("categories").insert({
+        const { error } = await supabase.from("categories").insert({
           id: crypto.randomUUID(),
           name: body.categoryName.trim(),
           slug,
@@ -1843,17 +2241,48 @@ export async function dbRunAdminAction(body: {
           is_popular: true,
           sort_order: (count || 0) + 1,
         });
+        if (error) return { error: "Unable to create category.", status: 500 };
         return { message: "Category created." };
       }
       case "delete_category": {
-        await supabase.from("categories").delete().eq("id", body.categoryId);
+        if (!body.categoryId) return { error: "Category ID missing.", status: 400 };
+        const { data: cat } = await supabase
+          .from("categories")
+          .select("id, slug")
+          .eq("id", body.categoryId)
+          .maybeSingle();
+        if (!cat) return { error: "Category not found.", status: 404 };
+        const { count: usedCount } = await supabase
+          .from("providers")
+          .select("*", { count: "exact", head: true })
+          .eq("category_slug", cat.slug);
+        if ((usedCount ?? 0) > 0) {
+          return {
+            error: "Cannot remove a category that still has providers assigned.",
+            status: 409,
+          };
+        }
+        const { error } = await supabase
+          .from("categories")
+          .delete()
+          .eq("id", body.categoryId);
+        if (error) return { error: "Unable to remove category.", status: 500 };
         return { message: "Category removed." };
       }
       case "settle_commission": {
         if (!body.commissionId || !body.settlementStatus) {
           return { error: "Commission record not found.", status: 404 };
         }
-        await supabase
+        const { data: comRow } = await supabase
+          .from("commissions")
+          .select("id, deal_status")
+          .eq("id", body.commissionId)
+          .maybeSingle();
+        if (!comRow) return { error: "Commission record not found.", status: 404 };
+        if (comRow.deal_status === "cancelled" && body.settlementStatus === "settled") {
+          return { error: "Cannot mark a cancelled deal as settled.", status: 400 };
+        }
+        const { error } = await supabase
           .from("commissions")
           .update({
             settlement_status: body.settlementStatus,
@@ -1863,19 +2292,22 @@ export async function dbRunAdminAction(body: {
                 : null,
           })
           .eq("id", body.commissionId);
+        if (error) return { error: "Unable to update commission status.", status: 500 };
         return { message: `Commission status updated to ${body.settlementStatus}.` };
       }
       case "toggle_review": {
+        if (!body.reviewId) return { error: "Review ID missing.", status: 400 };
         const { data: rev } = await supabase
           .from("reviews")
           .select("is_visible, provider_id")
           .eq("id", body.reviewId)
           .maybeSingle();
         if (!rev) return { error: "Review not found.", status: 404 };
-        await supabase
+        const { error: revErr } = await supabase
           .from("reviews")
           .update({ is_visible: !Boolean(rev.is_visible) })
           .eq("id", body.reviewId);
+        if (revErr) return { error: "Unable to update review.", status: 500 };
         const { data: visibleRevs } = await supabase
           .from("reviews")
           .select("rating")
@@ -1896,15 +2328,17 @@ export async function dbRunAdminAction(body: {
         return { message: "Review visibility updated." };
       }
       case "update_ticket": {
+        if (!body.ticketId) return { error: "Ticket ID missing.", status: 400 };
         const updates: Record<string, unknown> = {
           updated_at: new Date().toISOString(),
         };
         if (body.ticketStatus) updates.status = body.ticketStatus;
         if (typeof body.adminNotes === "string") updates.admin_notes = body.adminNotes;
-        await supabase
+        const { error } = await supabase
           .from("support_tickets")
           .update(updates)
           .eq("id", body.ticketId);
+        if (error) return { error: "Unable to update support ticket.", status: 500 };
         return { message: "Support ticket updated." };
       }
       default:

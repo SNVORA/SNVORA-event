@@ -23,7 +23,7 @@ const STATUS_BADGE: Record<string, string> = {
   enquiry: "bg-slate-100 text-slate-700",
   pending: "bg-amber-100 text-amber-800",
   accepted: "bg-blue-100 text-blue-800",
-  confirmed: "bg-plum-100 text-plum-900",
+  confirmed: "bg-lavender-200 text-plum-950",
   completed: "bg-emerald-100 text-emerald-800",
   rejected: "bg-rose-100 text-rose-800",
   cancelled: "bg-slate-200 text-slate-600",
@@ -87,14 +87,20 @@ export default function CustomerDashboardPage() {
   }, [user, authLoading, loadDashboard]);
 
   async function handleCancelBooking(bookingId: string) {
+    if (!window.confirm("Are you sure you want to cancel this booking request?")) {
+      return;
+    }
     const res = await fetch(`/api/bookings/${bookingId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "cancelled" }),
     });
+    const data = (await res.json()) as { error?: string };
     if (res.ok) {
       setBannerMsg("Booking cancelled.");
       await loadDashboard();
+    } else {
+      setBannerMsg(data.error || "Unable to cancel booking.");
     }
   }
 
@@ -109,12 +115,14 @@ export default function CustomerDashboardPage() {
   }
 
   async function handleRemoveSaved(providerId: string) {
-    await fetch("/api/saved-providers", {
+    const res = await fetch("/api/saved-providers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ providerId }),
+      body: JSON.stringify({ providerId, action: "remove" }),
     });
-    await loadDashboard();
+    if (res.ok) {
+      await loadDashboard();
+    }
   }
 
   async function handleSubmitReview(e: React.FormEvent) {
@@ -323,7 +331,7 @@ export default function CustomerDashboardPage() {
                             className="inline-flex items-center gap-1.5 rounded-full bg-plum-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-plum-900"
                           >
                             <CreditCard className="h-3.5 w-3.5 text-gold-300" />
-                            <span>Razorpay Checkout (Ready)</span>
+                            <span>Proceed to Online Payment</span>
                           </button>
                         )}
                         <button
@@ -477,6 +485,7 @@ export default function CustomerDashboardPage() {
                         <textarea
                           rows={3}
                           required
+                          maxLength={1000}
                           value={reviewComment}
                           onChange={(e) => setReviewComment(e.target.value)}
                           placeholder="Share your experience with this professional..."
@@ -592,9 +601,10 @@ export default function CustomerDashboardPage() {
                   />
                   <input
                     type="password"
+                    minLength={8}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="New password (6+ chars)"
+                    placeholder="New password (8+ chars)"
                     className="snvora-input"
                   />
                 </div>

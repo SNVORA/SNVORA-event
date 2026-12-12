@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { dbConfirmOnlinePaymentByOrder } from "@/lib/db/service";
 import { verifyRazorpayWebhookSignature } from "@/lib/payments/razorpay";
 
+const seenWebhookEvents = new Set<string>();
+
 export async function POST(request: Request) {
   try {
     const rawBody = await request.text();
@@ -12,6 +14,11 @@ export async function POST(request: Request) {
         { error: "Invalid webhook signature." },
         { status: 400 }
       );
+    }
+
+    const eventId = request.headers.get("x-razorpay-event-id")?.trim();
+    if (eventId && seenWebhookEvents.has(eventId)) {
+      return NextResponse.json({ received: true, deduplicated: true });
     }
 
     const event = JSON.parse(rawBody) as {
@@ -31,6 +38,14 @@ export async function POST(request: Request) {
       const orderId = event.payload?.payment?.entity?.order_id;
       if (orderId && paymentId) {
         await dbConfirmOnlinePaymentByOrder(orderId, paymentId);
+      }
+    }
+
+    if (eventId) {
+      seenWebhookEvents.add(eventId);
+      if (seenWebhookEvents.size > 1000) {
+        const first = seenWebhookEvents.values().next().value;
+        if (first) seenWebhookEvents.delete(first);
       }
     }
 

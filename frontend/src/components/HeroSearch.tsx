@@ -36,7 +36,7 @@ export function HeroSearch({ categories }: { categories: CategoryRecord[] }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search photographers, caterers..."
-            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="w-full bg-transparent text-base sm:text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
             aria-label="Search event services"
           />
         </div>
@@ -47,7 +47,7 @@ export function HeroSearch({ categories }: { categories: CategoryRecord[] }) {
           <select
             value={city}
             onChange={(e) => setCity(e.target.value)}
-            className="w-full bg-transparent text-sm text-slate-800 focus:outline-none"
+            className="w-full bg-transparent text-base sm:text-sm text-slate-800 focus:outline-none"
             aria-label="Select city"
           >
             <option value="">All India Cities</option>
@@ -65,7 +65,7 @@ export function HeroSearch({ categories }: { categories: CategoryRecord[] }) {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full bg-transparent text-sm text-slate-800 focus:outline-none"
+            className="w-full bg-transparent text-base sm:text-sm text-slate-800 focus:outline-none"
             aria-label="Select service category"
           >
             <option value="">All Categories</option>

@@ -9,7 +9,7 @@ export default function ContactPage() {
   const businessEmail = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || "snvora2231@gmail.com";
   const instagramUrl =
     process.env.NEXT_PUBLIC_INSTAGRAM_URL ||
-    "https://www.instagram.com/thesnvora.event?jplx=d3JpdmJ2OHF1emQx";
+    "https://www.instagram.com/thesnvora.event";
   const instagramHandle =
     process.env.NEXT_PUBLIC_INSTAGRAM_HANDLE || "@thesnvora.event";
 

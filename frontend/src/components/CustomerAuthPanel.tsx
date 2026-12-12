@@ -54,12 +54,15 @@ export function CustomerAuthPanel({
         setError(data.error || "Authentication failed.");
       } else {
         await refreshUser();
+        const safeRedirect = /^\/(?!\/)[^\\]*$/.test(redirectTo)
+          ? redirectTo
+          : "/dashboard/customer";
         if (data.user?.role === "admin") {
           router.push("/dashboard/admin");
         } else if (data.user?.role === "provider") {
           router.push("/dashboard/provider");
         } else {
-          router.push(redirectTo);
+          router.push(safeRedirect);
         }
         router.refresh();
       }
@@ -129,6 +132,7 @@ export function CustomerAuthPanel({
               <input
                 type="text"
                 required
+                autoComplete="name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g., Priya Nair"
@@ -141,6 +145,7 @@ export function CustomerAuthPanel({
                 <input
                   type="tel"
                   required
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 98..."
@@ -172,6 +177,7 @@ export function CustomerAuthPanel({
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
@@ -187,10 +193,11 @@ export function CustomerAuthPanel({
             <input
               type="password"
               required
-              minLength={6}
+              minLength={mode === "register" ? 8 : undefined}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 6 characters"
+              placeholder={mode === "register" ? "Minimum 8 characters" : "Enter your password"}
               className="snvora-input pl-9"
             />
           </div>
@@ -220,37 +227,31 @@ export function CustomerAuthPanel({
         </button>
       </form>
 
-      {/* Demo Quick Access for Testing MVP (disable in production via NEXT_PUBLIC_ENABLE_DEMO_LOGIN=false) */}
-      {process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN !== "false" && (
-        <div className="mt-6 rounded-2xl border border-lavender-200 bg-lavender-50/70 p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-plum-900">
-            Quick Demo Accounts (MVP Testing)
-          </p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => fillDemo("ananya@example.com", "Customer@123")}
-              className="rounded-full border border-plum-800/20 bg-white px-3 py-1 text-[11px] font-semibold text-plum-900 hover:bg-plum-800 hover:text-white"
-            >
-              Customer Demo
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo("velvetpetals@snvora.in", "Provider@123")}
-              className="rounded-full border border-plum-800/20 bg-white px-3 py-1 text-[11px] font-semibold text-plum-900 hover:bg-plum-800 hover:text-white"
-            >
-              Provider Demo
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo("admin@snvora.in", "Admin@123")}
-              className="rounded-full border border-gold-500/40 bg-gold-50 px-3 py-1 text-[11px] font-semibold text-plum-950 hover:bg-gold-300"
-            >
-              Admin Demo
-            </button>
+      {/* Demo Quick Access for Local Testing ONLY (strictly disabled in production) */}
+      {process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true" &&
+        process.env.NODE_ENV !== "production" && (
+          <div className="mt-6 rounded-2xl border border-lavender-200 bg-lavender-50/70 p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-plum-900">
+              Quick Demo Accounts (Local Dev Testing)
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => fillDemo("ananya@example.com", "Customer@123")}
+                className="rounded-full border border-plum-800/20 bg-white px-3 py-1 text-[11px] font-semibold text-plum-900 hover:bg-plum-800 hover:text-white"
+              >
+                Customer Demo
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemo("velvetpetals@snvora.in", "Provider@123")}
+                className="rounded-full border border-plum-800/20 bg-white px-3 py-1 text-[11px] font-semibold text-plum-900 hover:bg-plum-800 hover:text-white"
+              >
+                Provider Demo
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       <div className="mt-5 border-t border-lavender-100 pt-4 text-center text-xs text-slate-600">
         Are you an event service professional?{" "}

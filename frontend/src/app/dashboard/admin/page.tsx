@@ -80,6 +80,8 @@ export default function AdminDashboardPage() {
   const [tab, setTab] = useState<AdminTab>("overview");
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   const [bannerMsg, setBannerMsg] = useState("");
 
   // New Category
@@ -94,16 +96,21 @@ export default function AdminDashboardPage() {
   const [newPassword, setNewPassword] = useState("");
   const [savingSecurity, setSavingSecurity] = useState(false);
 
-  const loadOverview = useCallback(async () => {
-    setLoading(true);
+  const loadOverview = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setLoadError("");
     try {
       const res = await fetch("/api/admin/overview", { cache: "no-store" });
       if (res.ok) {
         const json = (await res.json()) as AdminOverviewData;
         setData(json);
+      } else {
+        setLoadError("Unable to load administrator overview. Please retry.");
       }
+    } catch {
+      setLoadError("Network error while loading administrator dashboard.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -145,15 +152,25 @@ export default function AdminDashboardPage() {
     }
   }
 
-  async function runAction(payload: Record<string, unknown>) {
-    const res = await fetch("/api/admin/actions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const json = (await res.json()) as { message?: string; error?: string };
-    setBannerMsg(json.message || json.error || "Action completed.");
-    await loadOverview();
+  async function runAction(
+    payload: Record<string, unknown>,
+    confirmText?: string
+  ) {
+    if (actionBusy) return;
+    if (confirmText && !window.confirm(confirmText)) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch("/api/admin/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      setBannerMsg(json.message || json.error || "Action completed.");
+      await loadOverview(true);
+    } finally {
+      setActionBusy(false);
+    }
   }
 
   async function handleAddCategory(e: React.FormEvent) {
@@ -175,7 +192,7 @@ export default function AdminDashboardPage() {
     );
   }
 
-  if (!user || user.role !== "admin" || !data) {
+  if (!user || user.role !== "admin") {
     return (
       <div className="snvora-container py-20 text-center">
         <ShieldCheck className="mx-auto h-10 w-10 text-plum-800" />
@@ -189,6 +206,23 @@ export default function AdminDashboardPage() {
         <Link href="/login?redirect=/dashboard/admin" className="snvora-btn-primary mt-6">
           Sign In as Admin
         </Link>
+      </div>
+    );
+  }
+
+  if (loadError || !data) {
+    return (
+      <div className="snvora-container py-20 text-center">
+        <h1 className="font-display text-2xl font-bold text-plum-950">
+          {loadError || "Unable to load admin data"}
+        </h1>
+        <button
+          type="button"
+          onClick={() => void loadOverview()}
+          className="snvora-btn-primary mt-4"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -219,7 +253,7 @@ export default function AdminDashboardPage() {
             <span className="font-bold text-gold-300">
               {data.razorpayStatus.configured
                 ? "Configured"
-                : "Architecture Ready (Add Keys in .env.local)"}
+                : "Awaiting Gateway Activation"}
             </span>
           </div>
         </div>
@@ -444,14 +478,18 @@ export default function AdminDashboardPage() {
                   {p.approvalStatus !== "rejected" && (
                     <button
                       type="button"
+                      disabled={actionBusy}
                       onClick={() =>
-                        runAction({
-                          action: "provider_approval",
-                          providerId: p.id,
-                          approvalStatus: "rejected",
-                        })
+                        runAction(
+                          {
+                            action: "provider_approval",
+                            providerId: p.id,
+                            approvalStatus: "rejected",
+                          },
+                          `Reject provider "${p.businessName}"?`
+                        )
                       }
-                      className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       <span>Reject</span>
@@ -515,17 +553,21 @@ export default function AdminDashboardPage() {
                           <span className="rounded-full bg-lavender-100 px-2.5 py-0.5 text-[11px] font-bold uppercase text-plum-900">
                             {c.settlementStatus}
                           </span>
-                          {c.settlementStatus !== "settled" && (
+                          {c.settlementStatus !== "settled" && c.dealStatus !== "cancelled" && (
                             <button
                               type="button"
+                              disabled={actionBusy}
                               onClick={() =>
-                                runAction({
-                                  action: "settle_commission",
-                                  commissionId: c.id,
-                                  settlementStatus: "settled",
-                                })
+                                runAction(
+                                  {
+                                    action: "settle_commission",
+                                    commissionId: c.id,
+                                    settlementStatus: "settled",
+                                  },
+                                  `Mark commission for ${c.bookingCode} as settled?`
+                                )
                               }
-                              className="text-xs font-semibold text-emerald-700 underline"
+                              className="text-xs font-semibold text-emerald-700 underline disabled:opacity-50"
                             >
                               Mark Settled
                             </button>
@@ -589,11 +631,16 @@ export default function AdminDashboardPage() {
                   </div>
                   <button
                     type="button"
+                    disabled={actionBusy}
                     onClick={() =>
-                      runAction({ action: "delete_category", categoryId: cat.id })
+                      runAction(
+                        { action: "delete_category", categoryId: cat.id },
+                        `Delete category "${cat.name}"? Categories with assigned providers cannot be deleted.`
+                      )
                     }
-                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-full"
+                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-full disabled:opacity-50"
                     title="Delete category"
+                    aria-label={`Delete category ${cat.name}`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -653,10 +700,14 @@ export default function AdminDashboardPage() {
                     </div>
                     <button
                       type="button"
+                      disabled={actionBusy}
                       onClick={() =>
-                        runAction({ action: "toggle_user_active", userId: c.id })
+                        runAction(
+                          { action: "toggle_user_active", userId: c.id },
+                          `${c.isActive ? "Suspend" : "Activate"} account for ${c.email}?`
+                        )
                       }
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                      className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-50 ${
                         c.isActive
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-rose-100 text-rose-800"
@@ -687,10 +738,14 @@ export default function AdminDashboardPage() {
                     </div>
                     <button
                       type="button"
+                      disabled={actionBusy}
                       onClick={() =>
-                        runAction({ action: "toggle_user_active", userId: u.id })
+                        runAction(
+                          { action: "toggle_user_active", userId: u.id },
+                          `${u.isActive ? "Suspend" : "Activate"} provider account for ${u.email}?`
+                        )
                       }
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                      className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-50 ${
                         u.isActive
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-rose-100 text-rose-800"
@@ -721,10 +776,14 @@ export default function AdminDashboardPage() {
                 </div>
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={() =>
-                    runAction({ action: "toggle_review", reviewId: rev.id })
+                    runAction(
+                      { action: "toggle_review", reviewId: rev.id },
+                      `${rev.isVisible ? "Hide" : "Restore"} this review?`
+                    )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-full border border-lavender-200 px-3.5 py-1.5 text-xs font-semibold text-plum-900"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-lavender-200 px-3.5 py-1.5 text-xs font-semibold text-plum-900 disabled:opacity-50"
                 >
                   {rev.isVisible ? (
                     <>
@@ -853,12 +912,12 @@ export default function AdminDashboardPage() {
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="snvora-label">Current Password</label>
+                      <label className="snvora-label">Current Password (Required for Email/Password)</label>
                       <input
                         type="password"
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="Default is Admin@123"
+                        placeholder="Enter current password"
                         className="snvora-input"
                       />
                     </div>
@@ -866,10 +925,10 @@ export default function AdminDashboardPage() {
                       <label className="snvora-label">New Strong Password</label>
                       <input
                         type="password"
-                        minLength={6}
+                        minLength={10}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Minimum 6 characters"
+                        placeholder="Minimum 10 characters"
                         className="snvora-input"
                       />
                     </div>
@@ -892,8 +951,7 @@ export default function AdminDashboardPage() {
               </h3>
               <ol className="mt-4 list-decimal space-y-2.5 pl-4 text-sm text-slate-700">
                 <li>
-                  Open <strong>/login</strong> on your live site (
-                  <code>https://snvora.vercel.app/login</code>).
+                  Open <strong>/login</strong> on your SNVORA website.
                 </li>
                 <li>
                   Type your <strong>Admin Login Email</strong> and{" "}

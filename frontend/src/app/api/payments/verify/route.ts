@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
-import { dbGetBookingById, dbUpdateBooking } from "@/lib/db/service";
+import { dbConfirmOnlinePayment, dbGetBookingById } from "@/lib/db/service";
 import { verifyRazorpaySignature } from "@/lib/payments/razorpay";
+import { verifySameOrigin } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -37,6 +42,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    // Bind verification strictly to the order ID created on this booking
+    if (!booking.razorpayOrderId || booking.razorpayOrderId !== body.razorpayOrderId) {
+      return NextResponse.json(
+        { error: "Razorpay order does not match this booking." },
+        { status: 400 }
+      );
+    }
+
     const valid = verifyRazorpaySignature({
       orderId: body.razorpayOrderId,
       paymentId: body.razorpayPaymentId,
@@ -50,15 +63,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const updated = await dbUpdateBooking(
+    const updated = await dbConfirmOnlinePayment(
       booking.id,
-      { userId: session.userId, role: session.role },
-      {
-        status: "confirmed",
-        paymentGatewayStatus: "paid_online",
-        razorpayOrderId: body.razorpayOrderId,
-        razorpayPaymentId: body.razorpayPaymentId,
-      }
+      body.razorpayOrderId,
+      body.razorpayPaymentId
     );
 
     if ("error" in updated) {

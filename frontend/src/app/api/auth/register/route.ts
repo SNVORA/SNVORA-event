@@ -1,8 +1,28 @@
 import { NextResponse } from "next/server";
-import { setSessionCookie, toSafeUser } from "@/lib/auth";
+import { isValidImageUrl, setSessionCookie, toSafeUser } from "@/lib/auth";
 import { dbRegisterUser } from "@/lib/db/service";
+import {
+  checkRateLimit,
+  getClientIp,
+  isValidEmail,
+  isValidIndianPhone,
+  verifySameOrigin,
+} from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
+  const ip = getClientIp(request);
+  const ipLimit = checkRateLimit(`register:ip:${ip}`, 10, 15 * 60 * 1000);
+  if (!ipLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many registration attempts. Please try again shortly." },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = (await request.json()) as {
       role?: "customer" | "provider";
@@ -34,15 +54,51 @@ export async function POST(request: Request) {
     const password = body.password || "";
     const city = body.city?.trim() || "Mumbai";
 
-    if (!fullName || !email || !phone || password.length < 6) {
+    if (
+      fullName.length < 2 ||
+      fullName.length > 100 ||
+      !isValidEmail(email) ||
+      !isValidIndianPhone(phone) ||
+      password.length < 8 ||
+      password.length > 128
+    ) {
       return NextResponse.json(
         {
           error:
-            "Please provide full name, valid email, mobile number, and a password of at least 6 characters.",
+            "Please provide your full name, valid email, 10-digit Indian mobile number, and a password of at least 8 characters.",
         },
         { status: 400 }
       );
     }
+
+    const safePortfolio = Array.isArray(body.portfolioImages)
+      ? body.portfolioImages
+          .filter((u): u is string => typeof u === "string" && isValidImageUrl(u))
+          .slice(0, 15)
+      : undefined;
+
+    const safeProfileImg =
+      typeof body.profileImage === "string" && isValidImageUrl(body.profileImage)
+        ? body.profileImage.trim()
+        : undefined;
+
+    const safeServices = Array.isArray(body.availableServices)
+      ? body.availableServices
+          .filter(
+            (s) =>
+              s &&
+              typeof s.title === "string" &&
+              s.title.trim().length > 0 &&
+              typeof s.description === "string"
+          )
+          .slice(0, 20)
+          .map((s) => ({
+            title: s.title.trim().slice(0, 120),
+            description: s.description.trim().slice(0, 500),
+            price: Math.max(0, Math.min(100_000_000, Number(s.price) || 0)),
+            unit: typeof s.unit === "string" ? s.unit.trim().slice(0, 40) : "per event",
+          }))
+      : undefined;
 
     if (role === "provider") {
       if (
@@ -67,16 +123,16 @@ export async function POST(request: Request) {
       email,
       phone,
       password,
-      city,
-      businessName: body.businessName,
-      address: body.address,
-      categorySlug: body.categorySlug,
-      description: body.description,
+      city: city.slice(0, 80),
+      businessName: body.businessName?.trim().slice(0, 120),
+      address: body.address?.trim().slice(0, 300),
+      categorySlug: body.categorySlug?.trim().slice(0, 80),
+      description: body.description?.trim().slice(0, 2000),
       yearsExperience: body.yearsExperience,
       startingPrice: body.startingPrice,
-      portfolioImages: body.portfolioImages,
-      profileImage: body.profileImage,
-      availableServices: body.availableServices,
+      portfolioImages: safePortfolio,
+      profileImage: safeProfileImg,
+      availableServices: safeServices,
     });
 
     if ("error" in result) {

@@ -165,17 +165,29 @@ ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
 
 -- Public read access to categories and approved providers & visible reviews
+DROP POLICY IF EXISTS "Public read categories" ON public.categories;
 CREATE POLICY "Public read categories" ON public.categories FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Public read approved providers" ON public.providers;
 CREATE POLICY "Public read approved providers" ON public.providers FOR SELECT USING (approval_status = 'approved');
+DROP POLICY IF EXISTS "Public read visible reviews" ON public.reviews;
 CREATE POLICY "Public read visible reviews" ON public.reviews FOR SELECT USING (is_visible = TRUE);
 
--- Grant API permissions so server-side service_role and public read work cleanly
+-- Lock down sensitive tables and grant explicit permissions
+REVOKE ALL ON public.users, public.bookings, public.commissions, public.saved_providers, public.support_tickets FROM anon, authenticated;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 GRANT SELECT ON public.categories, public.providers, public.reviews TO anon, authenticated;
 
--- Storage bucket setup (run in Supabase SQL editor)
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('provider-portfolios', 'provider-portfolios', TRUE)
-ON CONFLICT (id) DO NOTHING;
+-- Storage bucket setup (5 MB limit, JPG/PNG/WebP only)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'provider-portfolios',
+  'provider-portfolios',
+  TRUE,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE SET
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
