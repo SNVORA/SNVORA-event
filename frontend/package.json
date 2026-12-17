@@ -7,10 +7,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "create-admin": "node scripts/create-admin.mjs",
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.27.0",
     "@supabase/supabase-js": "^2.49.1",
     "lucide-react": "^0.475.0",
     "next": "^15.5.29",

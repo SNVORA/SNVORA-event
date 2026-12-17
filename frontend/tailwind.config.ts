@@ -34,8 +34,8 @@ const config: Config = {
         },
       },
       fontFamily: {
-        display: ["'Cormorant Garamond'", "Georgia", "serif"],
-        sans: ["'Plus Jakarta Sans'", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "'Cormorant Garamond'", "Georgia", "serif"],
+        sans: ["var(--font-sans)", "'Plus Jakarta Sans'", "system-ui", "sans-serif"],
       },
       boxShadow: {
         card: "0 10px 30px -10px rgba(46, 9, 78, 0.08)",
