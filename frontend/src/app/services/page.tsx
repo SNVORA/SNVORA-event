@@ -1,19 +1,23 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { dbGetCategories, dbGetProviders } from "@/lib/db/service";
 import { ServicesExplorer } from "@/components/ServicesExplorer";
 
-export const dynamic = "force-dynamic";
+// Cached for 60s; admin actions that change the catalog call revalidatePath.
+export const revalidate = 60;
 
-export default async function ExploreServicesPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string; city?: string; category?: string }>;
-}) {
-  const sp = await searchParams;
+export const metadata: Metadata = {
+  title: "Explore Event Services",
+  description:
+    "Compare caterers, decorators, photographers, makeup artists, DJs and venues across India by price, rating and availability.",
+  alternates: { canonical: "/services" },
+};
+
+export default async function ExploreServicesPage() {
   const [categories, approvedProviders] = await Promise.all([
     dbGetCategories(),
-    dbGetProviders(),
+    dbGetProviders({ limit: 200 }),
   ]);
 
   return (
@@ -58,9 +62,6 @@ export default async function ExploreServicesPage({
         <ServicesExplorer
           initialProviders={approvedProviders}
           categories={categories}
-          initialQuery={sp.q || ""}
-          initialCity={sp.city || ""}
-          initialCategory={sp.category || ""}
         />
       </div>
     </div>

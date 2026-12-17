@@ -22,6 +22,7 @@ export type PaymentGatewayStatus =
 
 export interface UserRecord {
   id: string;
+  authUserId?: string;
   fullName: string;
   email: string;
   phone: string;
@@ -30,6 +31,8 @@ export interface UserRecord {
   city: string;
   avatarUrl?: string;
   isActive: boolean;
+  emailVerified: boolean;
+  tokenVersion: number;
   createdAt: string;
 }
 
@@ -42,6 +45,17 @@ export interface SafeUser {
   city: string;
   avatarUrl?: string;
   isActive: boolean;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+export interface AuthTokenEntry {
+  id: string;
+  userId: string;
+  purpose: "password_reset" | "email_verify";
+  tokenHash: string;
+  expiresAt: string;
+  usedAt?: string | null;
   createdAt: string;
 }
 
@@ -181,4 +195,5 @@ export interface DatabaseSchema {
   reviews: ReviewRecord[];
   savedProviders: SavedProviderRecord[];
   supportTickets: SupportTicketRecord[];
+  authTokens?: AuthTokenEntry[];
 }

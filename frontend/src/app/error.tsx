@@ -1,13 +1,20 @@
 "use client";
 
+import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
+import { useEffect } from "react";
 
-export default function GlobalError({
+export default function RouteError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
+
   return (
     <div className="snvora-container py-20 text-center">
       <div className="mx-auto max-w-md rounded-3xl border border-lavender-200 bg-white p-8 shadow-card">

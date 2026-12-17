@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getSessionPayload, setSessionCookie } from "@/lib/auth";
+import { getSessionPayload, setSessionCookie, toSafeUser } from "@/lib/auth";
 import { dbGetMe, dbUpdateUserAccount } from "@/lib/db/service";
+import { getRequestId, logApiError } from "@/lib/logger";
 import { isValidEmail, isValidIndianPhone, verifySameOrigin } from "@/lib/rate-limit";
 
 export async function GET() {
@@ -17,6 +18,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -55,18 +57,14 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    await setSessionCookie({
-      id: result.user.id,
-      role: result.user.role,
-      email: result.user.email,
-    });
+    await setSessionCookie(result.user);
 
     return NextResponse.json({
-      user: result.user,
+      user: toSafeUser(result.user),
       message: "Account settings updated.",
     });
   } catch (err) {
-    console.error("Update user error:", err);
+    logApiError("/api/auth/me", err, { requestId, userId: session.userId });
     return NextResponse.json(
       { error: "Unable to update account settings." },
       { status: 500 }

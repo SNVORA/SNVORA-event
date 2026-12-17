@@ -17,7 +17,9 @@ function ensureDbFile(): DatabaseSchema {
     return initial;
   }
   const raw = fs.readFileSync(DB_FILE_PATH, "utf8");
-  return JSON.parse(raw) as DatabaseSchema;
+  const parsed = JSON.parse(raw) as DatabaseSchema;
+  if (!Array.isArray(parsed.authTokens)) parsed.authTokens = [];
+  return parsed;
 }
 
 export function readDatabase(): DatabaseSchema {

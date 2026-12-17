@@ -1,10 +1,39 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { dbGetCategories, dbGetProviders } from "@/lib/db/service";
 import { ServicesExplorer } from "@/components/ServicesExplorer";
 
-export const dynamic = "force-dynamic";
+// Cached for 60s; admin actions that change the catalog call revalidatePath.
+export const revalidate = 60;
+
+// Pages are generated on first request, then cached and refreshed every 60s.
+export async function generateStaticParams() {
+  return [];
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const categories = await dbGetCategories();
+  const category = categories.find((c) => c.slug === slug);
+  if (!category) return { title: "Category not found", robots: { index: false } };
+  const title = `${category.name} Professionals for Weddings & Events`;
+  return {
+    title,
+    description: category.description,
+    alternates: { canonical: `/services/${category.slug}` },
+    openGraph: {
+      title,
+      description: category.description,
+      images: [{ url: category.imageUrl }],
+    },
+  };
+}
 
 export default async function CategoryDetailPage({
   params,
@@ -14,7 +43,7 @@ export default async function CategoryDetailPage({
   const { slug } = await params;
   const [categories, approvedProviders] = await Promise.all([
     dbGetCategories(),
-    dbGetProviders(),
+    dbGetProviders({ category: slug, limit: 200 }),
   ]);
   const category = categories.find((c) => c.slug === slug);
 

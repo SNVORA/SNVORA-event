@@ -1,9 +1,11 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSessionPayload, isValidImageUrl } from "@/lib/auth";
 import {
   dbGetProviderWithReviews,
   dbUpdateProviderProfile,
 } from "@/lib/db/service";
+import { getRequestId, logApiError } from "@/lib/logger";
 import { verifySameOrigin } from "@/lib/rate-limit";
 import { ProviderServicePackage } from "@/types";
 
@@ -38,6 +40,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -127,12 +130,13 @@ export async function PATCH(
       );
     }
 
+    revalidatePath("/", "layout");
     return NextResponse.json({
       provider: result.provider,
       message: "Provider profile updated.",
     });
   } catch (err) {
-    console.error("Provider update error:", err);
+    logApiError("/api/providers/[id]", err, { requestId, userId: session.userId });
     return NextResponse.json(
       { error: "Unable to update provider profile." },
       { status: 500 }

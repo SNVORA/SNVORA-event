@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbCreateSupportTicket, dbGetSupportTickets } from "@/lib/db/service";
+import { getRequestId, logApiError } from "@/lib/logger";
 import {
   checkRateLimit,
   getClientIp,
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const rate = checkRateLimit(`support:ip:${ip}`, 6, 15 * 60 * 1000);
+  const rate = await checkRateLimit(`support:ip:${ip}`, 6, 15 * 60 * 1000);
   if (!rate.allowed) {
     return NextResponse.json(
       { error: "Too many support submissions. Please wait a few minutes." },
@@ -44,6 +45,7 @@ export async function POST(request: Request) {
     );
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
 
   try {
@@ -97,7 +99,7 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (err) {
-    console.error("Support ticket error:", err);
+    logApiError("/api/support", err, { requestId, userId: session?.userId });
     return NextResponse.json(
       { error: "Unable to submit message." },
       { status: 500 }

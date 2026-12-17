@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/db/supabase-client";
+import { getRequestId, logApiError } from "@/lib/logger";
 import { checkRateLimit, getClientIp, verifySameOrigin } from "@/lib/rate-limit";
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -46,12 +47,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   const ip = getClientIp(request);
   // Allow authenticated providers/admins higher quota; tighter limit for pre-signup onboarding
   const rate = session
-    ? checkRateLimit(`upload:usr:${session.userId}`, 30, 15 * 60 * 1000)
-    : checkRateLimit(`upload:anon:${ip}`, 10, 15 * 60 * 1000);
+    ? await checkRateLimit(`upload:usr:${session.userId}`, 30, 15 * 60 * 1000)
+    : await checkRateLimit(`upload:anon:${ip}`, 10, 15 * 60 * 1000);
 
   if (!rate.allowed) {
     return NextResponse.json(
@@ -101,7 +103,11 @@ export async function POST(request: Request) {
         });
 
       if (error) {
-        console.error("Supabase storage upload failed:", error.message);
+        logApiError("/api/upload", error, {
+          requestId,
+          userId: session?.userId,
+          detail: "Supabase storage upload failed",
+        });
         if (process.env.NODE_ENV === "production") {
           return NextResponse.json(
             { error: "Cloud image upload failed. Please try again." },
@@ -133,7 +139,7 @@ export async function POST(request: Request) {
       storage: "local",
     });
   } catch (err) {
-    console.error("Upload error:", err);
+    logApiError("/api/upload", err, { requestId, userId: session?.userId });
     return NextResponse.json(
       { error: "Image upload failed. Please try again." },
       { status: 500 }

@@ -1,27 +1,36 @@
 import { NextResponse } from "next/server";
-import { isValidImageUrl, setSessionCookie, toSafeUser } from "@/lib/auth";
-import { dbRegisterUser } from "@/lib/db/service";
+import { isValidImageUrl } from "@/lib/auth";
+import { dbIssueAuthToken, dbRegisterUser } from "@/lib/db/service";
+import { sendAlreadyRegisteredEmail, sendVerificationEmail } from "@/lib/email";
+import { getRequestId, logApiError } from "@/lib/logger";
 import {
-  checkRateLimit,
   getClientIp,
   isValidEmail,
   isValidIndianPhone,
+  rateLimitOrResponse,
   verifySameOrigin,
 } from "@/lib/rate-limit";
 
+const GENERIC_REGISTER_RESPONSE = {
+  requiresVerification: true,
+  message:
+    "Please check your email inbox for next steps to verify your address and sign in to SNVORA.",
+};
+
 export async function POST(request: Request) {
+  const requestId = getRequestId(request);
   if (!verifySameOrigin(request)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
   const ip = getClientIp(request);
-  const ipLimit = checkRateLimit(`register:ip:${ip}`, 10, 15 * 60 * 1000);
-  if (!ipLimit.allowed) {
-    return NextResponse.json(
-      { error: "Too many registration attempts. Please try again shortly." },
-      { status: 429 }
-    );
-  }
+  const blocked = await rateLimitOrResponse(
+    `register:ip:${ip}`,
+    10,
+    15 * 60 * 1000,
+    "Too many registration attempts. Please try again shortly."
+  );
+  if (blocked) return blocked;
 
   try {
     const body = (await request.json()) as {
@@ -139,20 +148,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    await setSessionCookie(result.user);
+    if (result.alreadyExists) {
+      // Anti-enumeration: never return 409; send guidance email instead.
+      await sendAlreadyRegisteredEmail(result.email);
+      return NextResponse.json(GENERIC_REGISTER_RESPONSE, { status: 201 });
+    }
 
-    return NextResponse.json(
-      {
-        user: toSafeUser(result.user),
-        message:
-          role === "provider"
-            ? "Provider account created! Your profile is pending admin verification."
-            : "Welcome to SNVORA! Your customer account is ready.",
-      },
-      { status: 201 }
-    );
+    const rawToken = await dbIssueAuthToken(result.user.id, "email_verify");
+    if (rawToken) {
+      await sendVerificationEmail(result.user.email, result.user.fullName, rawToken);
+    }
+
+    return NextResponse.json(GENERIC_REGISTER_RESPONSE, { status: 201 });
   } catch (err) {
-    console.error("Register error:", err);
+    logApiError("/api/auth/register", err, { requestId });
     return NextResponse.json(
       { error: "Unable to complete registration. Please try again." },
       { status: 500 }

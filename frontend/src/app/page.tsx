@@ -16,7 +16,8 @@ import { HeroSearch } from "@/components/HeroSearch";
 import { HowItWorksSection } from "@/components/HowItWorksSection";
 import { ProviderCard } from "@/components/ProviderCard";
 
-export const dynamic = "force-dynamic";
+// Cached for 60s; admin actions that change the catalog call revalidatePath.
+export const revalidate = 60;
 
 const WHY_CHOOSE_ITEMS = [
   {
@@ -52,13 +53,10 @@ const WHY_CHOOSE_ITEMS = [
 ];
 
 export default async function HomePage() {
-  const [categories, approvedProviders] = await Promise.all([
+  const [categories, featuredProviders] = await Promise.all([
     dbGetCategories(),
-    dbGetProviders(),
+    dbGetProviders({ featuredOnly: true, limit: 6 }),
   ]);
-  const featuredProviders = approvedProviders
-    .filter((p) => p.isFeatured)
-    .slice(0, 6);
 
   return (
     <div>

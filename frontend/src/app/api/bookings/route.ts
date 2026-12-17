@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbCreateBooking, dbGetBookingsForActor } from "@/lib/db/service";
-import { verifySameOrigin } from "@/lib/rate-limit";
+import { getRequestId, logApiError } from "@/lib/logger";
+import { rateLimitOrResponse, verifySameOrigin } from "@/lib/rate-limit";
 
 export async function GET() {
   const session = await getSessionPayload();
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json(
@@ -36,6 +38,24 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+
+  if (!session.emailVerified) {
+    return NextResponse.json(
+      {
+        error: "Please verify your email address before submitting a booking or enquiry.",
+        requiresEmailVerification: true,
+      },
+      { status: 403 }
+    );
+  }
+
+  const blocked = await rateLimitOrResponse(
+    `bookings:usr:${session.userId}`,
+    20,
+    60 * 60 * 1000,
+    "You have sent many requests recently. Please wait a while before sending more."
+  );
+  if (blocked) return blocked;
 
   try {
     const body = (await request.json()) as {
@@ -119,7 +139,7 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (err) {
-    console.error("Create booking error:", err);
+    logApiError("/api/bookings", err, { requestId, userId: session.userId });
     return NextResponse.json(
       { error: "Unable to submit request. Please try again." },
       { status: 500 }

@@ -97,14 +97,24 @@ export async function runDummyPasswordCheck(password: string): Promise<void> {
 
 export interface SessionPayload {
   userId: string;
+  authUserId?: string;
   role: UserRole;
   email: string;
+  tokenVersion: number;
+  emailVerified: boolean;
   exp: number;
 }
 
-export function signSessionToken(payload: Omit<SessionPayload, "exp">): string {
+export function signSessionToken(
+  payload: Omit<SessionPayload, "exp" | "emailVerified"> & { emailVerified?: boolean }
+): string {
   const fullPayload: SessionPayload = {
-    ...payload,
+    userId: payload.userId,
+    authUserId: payload.authUserId,
+    role: payload.role,
+    email: payload.email,
+    tokenVersion: payload.tokenVersion ?? 1,
+    emailVerified: Boolean(payload.emailVerified),
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS,
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
@@ -143,11 +153,20 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   }
 }
 
-export async function setSessionCookie(user: Pick<UserRecord, "id" | "role" | "email">): Promise<void> {
+export async function setSessionCookie(
+  user: Pick<UserRecord, "id" | "role" | "email"> & {
+    authUserId?: string;
+    tokenVersion?: number;
+    emailVerified?: boolean;
+  }
+): Promise<void> {
   const token = signSessionToken({
     userId: user.id,
+    authUserId: user.authUserId,
     role: user.role,
     email: user.email,
+    tokenVersion: user.tokenVersion ?? 1,
+    emailVerified: Boolean(user.emailVerified),
   });
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
@@ -165,7 +184,8 @@ export async function clearSessionCookie(): Promise<void> {
 }
 
 /**
- * Verifies the HMAC session cookie AND validates the user is still active with matching role in DB.
+ * Verifies the HMAC session cookie AND validates active status, role,
+ * token_version (session revocation on reset), and email verification in DB.
  */
 export async function getSessionPayload(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
@@ -177,17 +197,28 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
   if (supabase) {
     const { data, error } = await supabase
       .from("users")
-      .select("id, role, email, is_active")
+      .select("id, auth_user_id, role, email, is_active, email_verified_at, token_version")
       .eq("id", parsed.userId)
       .maybeSingle();
 
-    if (error || !data || !data.is_active || data.role !== parsed.role) {
+    const dbVersion = Number(data?.token_version ?? 1);
+    const cookieVersion = Number(parsed.tokenVersion ?? 1);
+    if (
+      error ||
+      !data ||
+      !data.is_active ||
+      data.role !== parsed.role ||
+      dbVersion !== cookieVersion
+    ) {
       return null;
     }
     return {
       userId: String(data.id),
+      authUserId: data.auth_user_id ? String(data.auth_user_id) : undefined,
       role: data.role as UserRole,
       email: String(data.email),
+      tokenVersion: dbVersion,
+      emailVerified: Boolean(data.email_verified_at),
       exp: parsed.exp,
     };
   }
@@ -198,13 +229,18 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
 
   const db = readDatabase();
   const user = db.users.find((u) => u.id === parsed.userId);
-  if (!user || !user.isActive || user.role !== parsed.role) {
+  const dbVersion = Number(user?.tokenVersion ?? 1);
+  const cookieVersion = Number(parsed.tokenVersion ?? 1);
+  if (!user || !user.isActive || user.role !== parsed.role || dbVersion !== cookieVersion) {
     return null;
   }
   return {
     userId: user.id,
+    authUserId: user.authUserId,
     role: user.role,
     email: user.email,
+    tokenVersion: dbVersion,
+    emailVerified: Boolean(user.emailVerified ?? true),
     exp: parsed.exp,
   };
 }
@@ -219,6 +255,7 @@ export function toSafeUser(user: UserRecord): SafeUser {
     city: user.city,
     avatarUrl: user.avatarUrl,
     isActive: user.isActive,
+    emailVerified: Boolean(user.emailVerified),
     createdAt: user.createdAt,
   };
 }

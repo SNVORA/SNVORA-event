@@ -72,7 +72,15 @@ export default function ProviderLoginPage() {
               </div>
             </div>
             <div>
-              <label className="snvora-label">Password</label>
+              <div className="flex items-center justify-between">
+                <label className="snvora-label">Password</label>
+                <Link
+                  href="/forgot-password"
+                  className="mb-1.5 text-xs font-semibold text-plum-800 hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
                 <input

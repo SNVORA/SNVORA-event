@@ -1,7 +1,9 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbCreateReview, dbGetReviews } from "@/lib/db/service";
-import { verifySameOrigin } from "@/lib/rate-limit";
+import { getRequestId, logApiError } from "@/lib/logger";
+import { rateLimitOrResponse, verifySameOrigin } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -26,6 +28,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json(
@@ -33,6 +36,19 @@ export async function POST(request: Request) {
       { status: 401 }
     );
   }
+
+  if (!session.emailVerified) {
+    return NextResponse.json(
+      {
+        error: "Please verify your email address before submitting a review.",
+        requiresEmailVerification: true,
+      },
+      { status: 403 }
+    );
+  }
+
+  const blocked = await rateLimitOrResponse(`reviews:usr:${session.userId}`, 10, 60 * 60 * 1000);
+  if (blocked) return blocked;
 
   try {
     const body = (await request.json()) as {
@@ -70,12 +86,13 @@ export async function POST(request: Request) {
       );
     }
 
+    revalidatePath("/", "layout");
     return NextResponse.json(
       { review: result.review, message: "Thank you for your review!" },
       { status: 201 }
     );
   } catch (err) {
-    console.error("Create review error:", err);
+    logApiError("/api/reviews", err, { requestId, userId: session.userId });
     return NextResponse.json(
       { error: "Unable to submit review." },
       { status: 500 }

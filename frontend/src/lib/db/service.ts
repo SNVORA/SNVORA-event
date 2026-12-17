@@ -2,24 +2,54 @@ import crypto from "node:crypto";
 import { SupabaseClient } from "@supabase/supabase-js";
 import {
   hashPasswordAsync,
+  runDummyPasswordCheck,
   toSafeUser,
   verifyPasswordAsync,
 } from "@/lib/auth";
-import { calculateCommission, MAX_DEAL_AMOUNT_INR } from "@/lib/commission";
+import {
+  confirmSupabaseAuthEmail,
+  provisionSupabaseAuthUser,
+  signInWithSupabaseAuth,
+  updateSupabaseAuthEmail,
+  updateSupabaseAuthPasswordAndRevokeSessions,
+} from "@/lib/supabase-auth";
+import {
+  AuthTokenPurpose,
+  computeTokenExpiry,
+  generateRawAuthToken,
+  hashAuthToken,
+  isStoredTokenValid,
+} from "@/lib/tokens";
+import { calculateCommission } from "@/lib/commission";
 import {
   generateId,
   readDatabase,
   updateDatabase,
 } from "@/lib/db/store";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/db/supabase-client";
-import { createInitialSeedData } from "@/lib/db/seed-data";
+import {
+  buildBookingCode,
+  confirmOnlinePaymentWithSupabase,
+  createBookingWithSupabase,
+  DEAL_ACTIVE_STATUSES,
+  fetchScopedMaps,
+  mapBookingRow,
+  mapCategoryRow,
+  mapProviderRow,
+  mapUserRow,
+  resolveInitialBookingPrice,
+  scopeForBookingRows,
+  type DbRow,
+  updateBookingWithSupabase,
+  USER_CONTACT_COLUMNS,
+  validateBookingTransition,
+} from "./booking-supabase";
 import {
   ApprovalStatus,
   BookingRecord,
   BookingStatus,
   CategoryRecord,
   CommissionRecord,
-  PaymentGatewayStatus,
   ProviderRecord,
   ProviderServicePackage,
   ReviewRecord,
@@ -29,12 +59,6 @@ import {
   UserRecord,
   UserRole,
 } from "@/types";
-
-const DEAL_ACTIVE_STATUSES = new Set<BookingStatus>([
-  "accepted",
-  "confirmed",
-  "completed",
-]);
 
 function getDbClientOrThrowLocal(): SupabaseClient | null {
   const supabase = getSupabaseAdmin();
@@ -46,140 +70,10 @@ function getDbClientOrThrowLocal(): SupabaseClient | null {
   return supabase;
 }
 
-function buildBookingCode(): string {
-  const year = new Date().getFullYear();
-  const suffix = crypto.randomBytes(3).toString("hex").toUpperCase();
-  return `SNV-${year}-${suffix}`;
-}
-
 function maskPublicCustomerName(fullName?: string): string {
   const parts = (fullName || "Customer").trim().split(/\s+/).filter(Boolean);
   if (parts.length <= 1) return parts[0] || "Verified Customer";
   return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
-}
-
-function mapUserRow(row: Record<string, unknown>): UserRecord {
-  return {
-    id: String(row.id),
-    fullName: String(row.full_name),
-    email: row.email ? String(row.email) : "",
-    phone: row.phone ? String(row.phone) : "",
-    passwordHash: row.password_hash ? String(row.password_hash) : "",
-    role: row.role as UserRole,
-    city: String(row.city || ""),
-    avatarUrl: row.avatar_url ? String(row.avatar_url) : undefined,
-    isActive: Boolean(row.is_active),
-    createdAt: String(row.created_at),
-  };
-}
-
-function mapCategoryRow(row: Record<string, unknown>): CategoryRecord {
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    slug: String(row.slug),
-    description: String(row.description),
-    imageUrl: String(row.image_url),
-    iconName: String(row.icon_name || "Sparkles"),
-    isPopular: Boolean(row.is_popular),
-    sortOrder: Number(row.sort_order || 0),
-  };
-}
-
-function mapProviderRow(
-  row: Record<string, unknown>,
-  usersById: Map<string, UserRecord>,
-  categoriesBySlug: Map<string, CategoryRecord>
-): ProviderRecord {
-  const userId = String(row.user_id);
-  const categorySlug = String(row.category_slug);
-  const owner = usersById.get(userId);
-  const category = categoriesBySlug.get(categorySlug);
-
-  return {
-    id: String(row.id),
-    userId,
-    businessName: String(row.business_name),
-    ownerName: owner?.fullName || "Partner Studio",
-    categorySlug,
-    categoryName: category?.name || categorySlug,
-    city: String(row.city),
-    address: String(row.address),
-    description: String(row.description),
-    yearsExperience: Number(row.years_experience || 1),
-    startingPrice: Number(row.starting_price || 0),
-    profileImage: String(row.profile_image),
-    coverImage: String(row.cover_image || row.profile_image),
-    portfolioImages: Array.isArray(row.portfolio_images)
-      ? (row.portfolio_images as string[])
-      : [],
-    availableServices: Array.isArray(row.available_services)
-      ? (row.available_services as ProviderServicePackage[])
-      : [],
-    ratingAvg: Number(row.rating_avg || 0),
-    reviewCount: Number(row.review_count || 0),
-    isAvailable: Boolean(row.is_available),
-    isFeatured: Boolean(row.is_featured),
-    approvalStatus: row.approval_status as ApprovalStatus,
-    createdAt: String(row.created_at),
-  };
-}
-
-function mapBookingRow(
-  row: Record<string, unknown>,
-  usersById: Map<string, UserRecord>,
-  providersById: Map<string, ProviderRecord>
-): BookingRecord {
-  const customerId = String(row.customer_id);
-  const providerId = String(row.provider_id);
-  const customer = usersById.get(customerId);
-  const provider = providersById.get(providerId);
-  const totalDealAmount = Number(row.total_deal_amount || 0);
-  const commissionRate = Number(row.commission_rate || 0.02);
-  const commissionAmount =
-    row.commission_amount !== undefined && row.commission_amount !== null
-      ? Number(row.commission_amount)
-      : Math.round(totalDealAmount * commissionRate);
-  const providerNetAmount =
-    row.provider_net_amount !== undefined && row.provider_net_amount !== null
-      ? Number(row.provider_net_amount)
-      : Math.max(0, totalDealAmount - commissionAmount);
-
-  return {
-    id: String(row.id),
-    bookingCode: String(row.booking_code),
-    customerId,
-    customerName: customer?.fullName || "Customer",
-    customerPhone: customer?.phone || "",
-    customerEmail: customer?.email || "",
-    providerId,
-    providerBusinessName: provider?.businessName || "Provider",
-    categoryName: provider?.categoryName || "Event Service",
-    serviceName: String(row.service_name),
-    eventType: String(row.event_type),
-    eventDate: String(row.event_date),
-    eventCity: String(row.event_city),
-    eventVenue: row.event_venue ? String(row.event_venue) : "",
-    guestCount: row.guest_count ? Number(row.guest_count) : undefined,
-    notes: row.notes ? String(row.notes) : "",
-    requestType: (row.request_type as "enquiry" | "booking") || "booking",
-    status: row.status as BookingStatus,
-    totalDealAmount,
-    advanceAmount: Number(row.advance_amount || 0),
-    commissionRate,
-    commissionAmount,
-    providerNetAmount,
-    paymentGatewayStatus:
-      (row.payment_gateway_status as PaymentGatewayStatus) || "ready_for_razorpay",
-    razorpayOrderId: row.razorpay_order_id
-      ? String(row.razorpay_order_id)
-      : undefined,
-    razorpayPaymentId: row.razorpay_payment_id
-      ? String(row.razorpay_payment_id)
-      : undefined,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-  };
 }
 
 function mapCommissionRow(
@@ -252,224 +146,19 @@ function mapTicketRow(row: Record<string, unknown>): SupportTicketRecord {
   };
 }
 
-let supabaseSeedVerified = false;
-let supabaseSeedInFlight: Promise<void> | null = null;
+// Demo data is no longer inserted into Supabase at runtime. Production data comes
+// from supabase/schema.sql + supabase/seed-categories.sql, and the first admin is
+// created with `npm run create-admin` (see README). The demo seed in seed-data.ts
+// only feeds the local JSON store used for development without Supabase.
 
-async function ensureSupabaseSeeded(supabase: SupabaseClient): Promise<void> {
-  if (supabaseSeedVerified) return;
-  if (
-    process.env.NODE_ENV === "production" &&
-    process.env.SNVORA_SEED_DEMO !== "true"
-  ) {
-    supabaseSeedVerified = true;
-    return;
-  }
-  if (supabaseSeedInFlight) {
-    await supabaseSeedInFlight;
-    return;
-  }
-
-  supabaseSeedInFlight = (async () => {
-    const { count, error } = await supabase
-      .from("categories")
-      .select("*", { count: "exact", head: true });
-    if (error) {
-      console.error("Supabase seed check error:", error.message);
-      return;
-    }
-    if ((count ?? 0) > 0) {
-      supabaseSeedVerified = true;
-      return;
-    }
-
-    const seed = createInitialSeedData();
-    const userIdMap = new Map<string, string>();
-    const providerIdMap = new Map<string, string>();
-    const bookingIdMap = new Map<string, string>();
-
-    await supabase.from("categories").insert(
-      seed.categories.map((cat) => ({
-        id: crypto.randomUUID(),
-        name: cat.name,
-        slug: cat.slug,
-        description: cat.description,
-        image_url: cat.imageUrl,
-        icon_name: cat.iconName,
-        is_popular: cat.isPopular,
-        sort_order: cat.sortOrder,
-      }))
-    );
-
-    const userRows = seed.users.map((usr) => {
-      const newId = crypto.randomUUID();
-      userIdMap.set(usr.id, newId);
-      return {
-        id: newId,
-        full_name: usr.fullName,
-        email: usr.email,
-        phone: usr.phone,
-        password_hash: usr.passwordHash,
-        role: usr.role,
-        city: usr.city,
-        is_active: usr.isActive,
-        created_at: usr.createdAt,
-      };
-    });
-    await supabase.from("users").insert(userRows);
-
-    const providerRows = seed.providers.map((prov) => {
-      const newId = crypto.randomUUID();
-      providerIdMap.set(prov.id, newId);
-      return {
-        id: newId,
-        user_id: userIdMap.get(prov.userId),
-        business_name: prov.businessName,
-        category_slug: prov.categorySlug,
-        city: prov.city,
-        address: prov.address,
-        description: prov.description,
-        years_experience: prov.yearsExperience,
-        starting_price: prov.startingPrice,
-        profile_image: prov.profileImage,
-        cover_image: prov.coverImage,
-        portfolio_images: prov.portfolioImages,
-        available_services: prov.availableServices,
-        rating_avg: prov.ratingAvg,
-        review_count: prov.reviewCount,
-        is_available: prov.isAvailable,
-        is_featured: prov.isFeatured,
-        approval_status: prov.approvalStatus,
-        created_at: prov.createdAt,
-      };
-    });
-    await supabase.from("providers").insert(providerRows);
-
-    const bookingRows = seed.bookings.map((bkg) => {
-      const newId = crypto.randomUUID();
-      bookingIdMap.set(bkg.id, newId);
-      return {
-        id: newId,
-        booking_code: bkg.bookingCode,
-        customer_id: userIdMap.get(bkg.customerId),
-        provider_id: providerIdMap.get(bkg.providerId),
-        service_name: bkg.serviceName,
-        event_type: bkg.eventType,
-        event_date: bkg.eventDate,
-        event_city: bkg.eventCity,
-        event_venue: bkg.eventVenue,
-        guest_count: bkg.guestCount,
-        notes: bkg.notes,
-        request_type: bkg.requestType,
-        status: bkg.status,
-        total_deal_amount: bkg.totalDealAmount,
-        advance_amount: bkg.advanceAmount,
-        commission_rate: bkg.commissionRate,
-        payment_gateway_status: bkg.paymentGatewayStatus,
-        created_at: bkg.createdAt,
-        updated_at: bkg.updatedAt,
-      };
-    });
-    await supabase.from("bookings").insert(bookingRows);
-
-    await Promise.all([
-      supabase.from("commissions").insert(
-        seed.commissions.map((com) => ({
-          id: crypto.randomUUID(),
-          booking_id: bookingIdMap.get(com.bookingId),
-          provider_id: providerIdMap.get(com.providerId),
-          customer_id: userIdMap.get(com.customerId),
-          total_deal_amount: com.totalDealAmount,
-          commission_rate: com.commissionRate,
-          commission_amount: com.commissionAmount,
-          provider_net_amount: com.providerNetAmount,
-          deal_status: com.dealStatus,
-          settlement_status: com.settlementStatus,
-          recorded_at: com.recordedAt,
-          settled_at: com.settledAt,
-        }))
-      ),
-      supabase.from("reviews").insert(
-        seed.reviews.map((rev) => ({
-          id: crypto.randomUUID(),
-          booking_id: bookingIdMap.get(rev.bookingId),
-          customer_id: userIdMap.get(rev.customerId),
-          provider_id: providerIdMap.get(rev.providerId),
-          rating: rev.rating,
-          comment: rev.comment,
-          is_visible: rev.isVisible,
-          created_at: rev.createdAt,
-        }))
-      ),
-      supabase.from("saved_providers").insert(
-        seed.savedProviders.map((sav) => ({
-          id: crypto.randomUUID(),
-          customer_id: userIdMap.get(sav.customerId),
-          provider_id: providerIdMap.get(sav.providerId),
-          created_at: sav.createdAt,
-        }))
-      ),
-      supabase.from("support_tickets").insert(
-        seed.supportTickets.map((tkt) => ({
-          id: crypto.randomUUID(),
-          user_id: tkt.userId ? userIdMap.get(tkt.userId) : null,
-          name: tkt.name,
-          email: tkt.email,
-          phone: tkt.phone,
-          subject: tkt.subject,
-          category: tkt.category,
-          message: tkt.message,
-          status: tkt.status,
-          created_at: tkt.createdAt,
-          updated_at: tkt.updatedAt,
-        }))
-      ),
-    ]);
-
-    supabaseSeedVerified = true;
-  })();
-
-  try {
-    await supabaseSeedInFlight;
-  } finally {
-    supabaseSeedInFlight = null;
-  }
-}
-
-async function fetchSupabaseHydrationMaps(
-  supabase: SupabaseClient,
-  opts?: { includeContactFields?: boolean }
-) {
-  await ensureSupabaseSeeded(supabase);
-  const usersPromise = opts?.includeContactFields
-    ? supabase
-        .from("users")
-        .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
-    : supabase
-        .from("users")
-        .select("id, full_name, role, city, avatar_url, is_active, created_at");
-
-  const [usersRes, catsRes, provsRes] = await Promise.all([
-    usersPromise,
-    supabase.from("categories").select("*").order("sort_order", { ascending: true }),
-    supabase.from("providers").select("*"),
-  ]);
-
-  const users = (usersRes.data || []).map((r) => mapUserRow(r));
-  const categories = (catsRes.data || []).map((r) => mapCategoryRow(r));
-  const usersById = new Map(users.map((u) => [u.id, u]));
-  const categoriesBySlug = new Map(categories.map((c) => [c.slug, c]));
-  const providers = (provsRes.data || []).map((r) =>
-    mapProviderRow(r, usersById, categoriesBySlug)
-  );
-  const providersById = new Map(providers.map((p) => [p.id, p]));
-
-  return { users, categories, providers, usersById, categoriesBySlug, providersById };
+/** Strips characters that have special meaning inside a PostgREST .or()/ilike filter. */
+function sanitizeSearchTerm(term: string): string {
+  return term.replace(/[%_\\,()*"']/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
 export async function dbGetCategories(): Promise<CategoryRecord[]> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    await ensureSupabaseSeeded(supabase);
     const { data } = await supabase
       .from("categories")
       .select("*")
@@ -488,38 +177,122 @@ export async function dbGetProviders(filters?: {
   minRating?: number;
   availableOnly?: boolean;
   includeUnapproved?: boolean;
+  limit?: number;
+  offset?: number;
+  featuredOnly?: boolean;
 }): Promise<ProviderRecord[]> {
-  let providers: ProviderRecord[];
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
-    providers = maps.providers;
-  } else {
-    providers = readDatabase().providers;
+    // Filtering, ordering and paging happen in SQL, and only providers on this page
+    // (plus their owners) are loaded.
+    let query = supabase.from("providers").select("*");
+    if (!filters?.includeUnapproved) query = query.eq("approval_status", "approved");
+    if (filters?.category) query = query.eq("category_slug", filters.category.toLowerCase());
+    if (filters?.city) {
+      const city = sanitizeSearchTerm(filters.city);
+      if (city) query = query.ilike("city", city);
+    }
+    if (filters?.maxPrice && filters.maxPrice > 0) {
+      query = query.lte("starting_price", filters.maxPrice);
+    }
+    if (filters?.minRating && filters.minRating > 0) {
+      query = query.gte("rating_avg", filters.minRating);
+    }
+    if (filters?.availableOnly) query = query.eq("is_available", true);
+    if (filters?.featuredOnly) query = query.eq("is_featured", true);
+    if (filters?.q) {
+      const q = sanitizeSearchTerm(filters.q);
+      if (q) {
+        query = query.or(
+          `business_name.ilike.%${q}%,description.ilike.%${q}%,city.ilike.%${q}%,category_slug.ilike.%${q}%`
+        );
+      }
+    }
+
+    const limit = Math.min(200, Math.max(1, Math.floor(filters?.limit ?? 60)));
+    const offset = Math.max(0, Math.floor(filters?.offset ?? 0));
+    const { data, error } = await query
+      .order("is_featured", { ascending: false })
+      .order("rating_avg", { ascending: false })
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+    if (error) {
+      console.error("Provider query error:", error.message);
+      return [];
+    }
+
+    const maps = await fetchScopedMaps(supabase, {
+      providerRows: (data || []) as DbRow[],
+    });
+    return maps.providers;
   }
 
-  return providers.filter((p) => {
-    if (!filters?.includeUnapproved && p.approvalStatus !== "approved") return false;
-    if (filters?.category && p.categorySlug.toLowerCase() !== filters.category.toLowerCase()) {
-      return false;
-    }
-    if (filters?.city && p.city.toLowerCase() !== filters.city.toLowerCase()) {
-      return false;
-    }
-    if (filters?.maxPrice && filters.maxPrice > 0 && p.startingPrice > filters.maxPrice) {
-      return false;
-    }
-    if (filters?.minRating && filters.minRating > 0 && p.ratingAvg < filters.minRating) {
-      return false;
-    }
-    if (filters?.availableOnly && !p.isAvailable) return false;
-    if (filters?.q) {
-      const q = filters.q.toLowerCase();
-      const hay = `${p.businessName} ${p.categoryName} ${p.city} ${p.description} ${p.ownerName}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const providers = readDatabase().providers;
+  const limit = Math.min(200, Math.max(1, Math.floor(filters?.limit ?? 60)));
+  const offset = Math.max(0, Math.floor(filters?.offset ?? 0));
+  return providers
+    .filter((p) => {
+      if (!filters?.includeUnapproved && p.approvalStatus !== "approved") return false;
+      if (filters?.category && p.categorySlug.toLowerCase() !== filters.category.toLowerCase()) {
+        return false;
+      }
+      if (filters?.city && p.city.toLowerCase() !== filters.city.toLowerCase()) {
+        return false;
+      }
+      if (filters?.maxPrice && filters.maxPrice > 0 && p.startingPrice > filters.maxPrice) {
+        return false;
+      }
+      if (filters?.minRating && filters.minRating > 0 && p.ratingAvg < filters.minRating) {
+        return false;
+      }
+      if (filters?.availableOnly && !p.isAvailable) return false;
+      if (filters?.featuredOnly && !p.isFeatured) return false;
+      if (filters?.q) {
+        const q = filters.q.toLowerCase();
+        const hay = `${p.businessName} ${p.categoryName} ${p.city} ${p.description} ${p.ownerName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        Number(b.isFeatured) - Number(a.isFeatured) ||
+        b.ratingAvg - a.ratingAvg ||
+        b.createdAt.localeCompare(a.createdAt)
+    )
+    .slice(offset, offset + limit);
+}
+
+/** Lightweight id/date lists for sitemap.xml (no full provider hydration). */
+export async function dbGetSitemapEntries(): Promise<{
+  categorySlugs: string[];
+  providers: { id: string; updatedAt: string }[];
+}> {
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    const [cats, provs] = await Promise.all([
+      supabase.from("categories").select("slug"),
+      supabase
+        .from("providers")
+        .select("id, updated_at, created_at")
+        .eq("approval_status", "approved")
+        .limit(5000),
+    ]);
+    return {
+      categorySlugs: (cats.data || []).map((c) => String(c.slug)),
+      providers: (provs.data || []).map((p) => ({
+        id: String(p.id),
+        updatedAt: String(p.updated_at || p.created_at),
+      })),
+    };
+  }
+  const db = readDatabase();
+  return {
+    categorySlugs: db.categories.map((c) => c.slug),
+    providers: db.providers
+      .filter((p) => p.approvalStatus === "approved")
+      .map((p) => ({ id: p.id, updatedAt: p.createdAt })),
+  };
 }
 
 export async function dbGetProviderWithReviews(id: string): Promise<{
@@ -528,16 +301,24 @@ export async function dbGetProviderWithReviews(id: string): Promise<{
 }> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const [provRes, revRes] = await Promise.all([
+      supabase.from("providers").select("*").eq("id", id).maybeSingle(),
+      supabase
+        .from("reviews")
+        .select("*")
+        .eq("provider_id", id)
+        .eq("is_visible", true)
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    if (!provRes.data) return { provider: null, reviews: [] };
+    const revRows = (revRes.data || []) as DbRow[];
+    const maps = await fetchScopedMaps(supabase, {
+      providerRows: [provRes.data as DbRow],
+      userIds: revRows.map((r) => String(r.customer_id)),
+    });
     const provider = maps.providersById.get(id) || null;
-    if (!provider) return { provider: null, reviews: [] };
-    const { data: revRows } = await supabase
-      .from("reviews")
-      .select("*")
-      .eq("provider_id", id)
-      .eq("is_visible", true)
-      .order("created_at", { ascending: false });
-    const reviews = (revRows || []).map((r) =>
+    const reviews = revRows.map((r) =>
       mapReviewRow(r, maps.usersById, maps.providersById, true)
     );
     return { provider, reviews };
@@ -561,7 +342,6 @@ export async function dbFindUserByEmail(email: string): Promise<UserRecord | nul
   const normalized = email.trim().toLowerCase();
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    await ensureSupabaseSeeded(supabase);
     const { data } = await supabase
       .from("users")
       .select("*")
@@ -579,20 +359,28 @@ export async function dbGetMe(userId: string): Promise<{
 }> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    await ensureSupabaseSeeded(supabase);
     const { data: userRow } = await supabase
       .from("users")
-      .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
+      .select(
+        "id, auth_user_id, full_name, email, phone, role, city, avatar_url, is_active, email_verified_at, token_version, created_at"
+      )
       .eq("id", userId)
       .maybeSingle();
     if (!userRow || !userRow.is_active) return { user: null, provider: null };
     const user = mapUserRow(userRow);
     let provider: ProviderRecord | null = null;
     if (user.role === "provider") {
-      const maps = await fetchSupabaseHydrationMaps(supabase, {
-        includeContactFields: true,
-      });
-      provider = maps.providers.find((p) => p.userId === user.id) || null;
+      const { data: provRow } = await supabase
+        .from("providers")
+        .select("*")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (provRow) {
+        const maps = await fetchScopedMaps(supabase, {
+          providerRows: [provRow as DbRow],
+        });
+        provider = maps.providers[0] || null;
+      }
     }
     return { user: toSafeUser(user), provider };
   }
@@ -605,6 +393,77 @@ export async function dbGetMe(userId: string): Promise<{
       ? db.providers.find((p) => p.userId === user.id) || null
       : null;
   return { user: toSafeUser(user), provider };
+}
+
+export async function dbAuthenticateUser(
+  email: string,
+  password: string
+): Promise<
+  | { ok: true; user: UserRecord }
+  | { ok: false; reason: "invalid" | "suspended" }
+> {
+  const normalized = email.trim().toLowerCase();
+  const user = await dbFindUserByEmail(normalized);
+  if (!user) {
+    await runDummyPasswordCheck(password);
+    return { ok: false, reason: "invalid" };
+  }
+  if (!user.isActive) {
+    return { ok: false, reason: "suspended" };
+  }
+
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    // 1) Already linked to Supabase Auth: verify via Supabase Auth
+    if (user.authUserId) {
+      const supaRes = await signInWithSupabaseAuth(normalized, password);
+      if (supaRes.ok) {
+        if (supaRes.emailConfirmed && !user.emailVerified) {
+          const verifiedAt = new Date().toISOString();
+          await supabase
+            .from("users")
+            .update({ email_verified_at: verifiedAt })
+            .eq("id", user.id);
+          user.emailVerified = true;
+        }
+        return { ok: true, user };
+      }
+      return { ok: false, reason: "invalid" };
+    }
+
+    // 2) Pre-migration user with scrypt hash in public.users.password_hash:
+    // verify scrypt hash once and seamlessly migrate credentials to Supabase Auth.
+    const legacyValid = await verifyPasswordAsync(password, user.passwordHash);
+    if (!legacyValid) {
+      return { ok: false, reason: "invalid" };
+    }
+
+    const provisioned = await provisionSupabaseAuthUser({
+      email: normalized,
+      password,
+      fullName: user.fullName,
+      role: user.role,
+      emailConfirmed: true,
+    });
+    if ("authUserId" in provisioned) {
+      const verifiedAt = new Date().toISOString();
+      await supabase
+        .from("users")
+        .update({
+          auth_user_id: provisioned.authUserId,
+          email_verified_at: user.emailVerified ? undefined : verifiedAt,
+          updated_at: verifiedAt,
+        })
+        .eq("id", user.id);
+      user.authUserId = provisioned.authUserId;
+      user.emailVerified = true;
+    }
+    return { ok: true, user };
+  }
+
+  const valid = await verifyPasswordAsync(password, user.passwordHash);
+  if (!valid) return { ok: false, reason: "invalid" };
+  return { ok: true, user };
 }
 
 export async function dbRegisterUser(input: {
@@ -628,11 +487,18 @@ export async function dbRegisterUser(input: {
     price: number;
     unit: string;
   }>;
-}): Promise<{ user: UserRecord } | { error: string; status: number }> {
+}): Promise<
+  | { user: UserRecord; alreadyExists: false }
+  | { alreadyExists: true; email: string }
+  | { error: string; status: number }
+> {
   const email = input.email.trim().toLowerCase();
   const existing = await dbFindUserByEmail(email);
   if (existing) {
-    return { error: "An account with this email address already exists.", status: 409 };
+    // Run dummy scrypt work to avoid timing differences and signal caller to send
+    // "you already have an account" email instead of returning HTTP 409.
+    await runDummyPasswordCheck(input.password);
+    return { alreadyExists: true, email };
   }
 
   const passwordHash = await hashPasswordAsync(input.password);
@@ -640,7 +506,6 @@ export async function dbRegisterUser(input: {
   const supabase = getDbClientOrThrowLocal();
 
   if (supabase) {
-    await ensureSupabaseSeeded(supabase);
     let matchedCategory: CategoryRecord | undefined;
     if (input.role === "provider") {
       const cats = await dbGetCategories();
@@ -650,11 +515,25 @@ export async function dbRegisterUser(input: {
       }
     }
 
+    const authProvisioned = await provisionSupabaseAuthUser({
+      email,
+      password: input.password,
+      fullName: input.fullName,
+      role: input.role,
+      // New accounts start unverified; verify-email flips email_confirm=true + email_verified_at.
+      emailConfirmed: false,
+    });
+    if ("error" in authProvisioned) {
+      console.error("Supabase Auth provision error:", authProvisioned.error);
+      return { error: "Unable to create account. Please try again.", status: 500 };
+    }
+
     const userId = crypto.randomUUID();
     const { data: userRow, error: userErr } = await supabase
       .from("users")
       .insert({
         id: userId,
+        auth_user_id: authProvisioned.authUserId,
         full_name: input.fullName,
         email,
         phone: input.phone,
@@ -662,12 +541,17 @@ export async function dbRegisterUser(input: {
         role: input.role,
         city: input.city,
         is_active: true,
+        email_verified_at: null,
+        token_version: 1,
         created_at: now,
       })
-      .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
+      .select(
+        "id, auth_user_id, full_name, email, phone, role, city, avatar_url, is_active, email_verified_at, token_version, created_at"
+      )
       .single();
 
     if (userErr || !userRow) {
+      await supabase.auth.admin.deleteUser(authProvisioned.authUserId).catch(() => {});
       console.error("User register error:", userErr?.message);
       return { error: "Unable to create account. Please try again.", status: 500 };
     }
@@ -722,6 +606,7 @@ export async function dbRegisterUser(input: {
       if (provErr) {
         console.error("Provider register rollback:", provErr.message);
         await supabase.from("users").delete().eq("id", userId);
+        await supabase.auth.admin.deleteUser(authProvisioned.authUserId).catch(() => {});
         return {
           error: "Unable to create provider profile. Please verify your details.",
           status: 500,
@@ -729,7 +614,7 @@ export async function dbRegisterUser(input: {
       }
     }
 
-    return { user: mapUserRow(userRow) };
+    return { user: mapUserRow(userRow), alreadyExists: false };
   }
 
   // Local JSON store
@@ -744,6 +629,8 @@ export async function dbRegisterUser(input: {
       role: input.role,
       city: input.city,
       isActive: true,
+      emailVerified: false,
+      tokenVersion: 1,
       createdAt: now,
     };
     state.users.push(newUser);
@@ -802,7 +689,260 @@ export async function dbRegisterUser(input: {
     return newUser;
   });
 
-  return { user: createdUser };
+  return { user: createdUser, alreadyExists: false };
+}
+
+export async function dbIssueAuthToken(
+  userId: string,
+  purpose: AuthTokenPurpose
+): Promise<string | null> {
+  const rawToken = generateRawAuthToken();
+  const tokenHash = hashAuthToken(rawToken);
+  const expiresAt = computeTokenExpiry(purpose);
+  const now = new Date().toISOString();
+
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    // Invalidate older unused tokens for this user + purpose
+    await supabase
+      .from("auth_tokens")
+      .update({ used_at: now })
+      .eq("user_id", userId)
+      .eq("purpose", purpose)
+      .is("used_at", null);
+
+    const { error } = await supabase.from("auth_tokens").insert({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      purpose,
+      token_hash: tokenHash,
+      expires_at: expiresAt,
+      created_at: now,
+    });
+    if (error) {
+      console.error("Auth token insert error:", error.message);
+      return null;
+    }
+    return rawToken;
+  }
+
+  return updateDatabase((db) => {
+    if (!db.authTokens) db.authTokens = [];
+    for (const t of db.authTokens) {
+      if (t.userId === userId && t.purpose === purpose && !t.usedAt) {
+        t.usedAt = now;
+      }
+    }
+    db.authTokens.push({
+      id: generateId("tok"),
+      userId,
+      purpose,
+      tokenHash,
+      expiresAt,
+      usedAt: null,
+      createdAt: now,
+    });
+    return rawToken;
+  });
+}
+
+export async function dbConsumePasswordResetToken(
+  rawToken: string,
+  newPassword: string
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const tokenHash = hashAuthToken(rawToken);
+  const now = new Date().toISOString();
+  const newHash = await hashPasswordAsync(newPassword);
+
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    const { data: tok } = await supabase
+      .from("auth_tokens")
+      .select("id, user_id, purpose, token_hash, expires_at, used_at")
+      .eq("token_hash", tokenHash)
+      .maybeSingle();
+
+    const check = isStoredTokenValid(
+      tok
+        ? {
+            tokenHash: String(tok.token_hash),
+            purpose: tok.purpose as AuthTokenPurpose,
+            expiresAt: String(tok.expires_at),
+            usedAt: tok.used_at ? String(tok.used_at) : null,
+          }
+        : null,
+      rawToken,
+      "password_reset"
+    );
+    if (!check.valid) {
+      return {
+        error:
+          check.reason === "expired"
+            ? "This password reset link has expired (30-minute limit). Please request a new one."
+            : "This password reset link is invalid or has already been used.",
+        status: 400,
+      };
+    }
+
+    const { data: claimed } = await supabase
+      .from("auth_tokens")
+      .update({ used_at: now })
+      .eq("id", tok!.id)
+      .is("used_at", null)
+      .select("user_id")
+      .maybeSingle();
+    if (!claimed) {
+      return { error: "This reset link has already been used.", status: 400 };
+    }
+
+    const { data: userRow } = await supabase
+      .from("users")
+      .select("*")
+      .eq("id", claimed.user_id)
+      .maybeSingle();
+    if (!userRow) return { error: "Account not found.", status: 404 };
+    const user = mapUserRow(userRow);
+
+    const minLen = user.role === "admin" ? 10 : 8;
+    if (newPassword.length < minLen || newPassword.length > 128) {
+      return {
+        error: `Password must be between ${minLen} and 128 characters.`,
+        status: 400,
+      };
+    }
+
+    let authUserId = user.authUserId;
+    if (!authUserId) {
+      const provisioned = await provisionSupabaseAuthUser({
+        email: user.email,
+        password: newPassword,
+        fullName: user.fullName,
+        role: user.role,
+        emailConfirmed: true,
+      });
+      if ("authUserId" in provisioned) authUserId = provisioned.authUserId;
+    } else {
+      await updateSupabaseAuthPasswordAndRevokeSessions(authUserId, newPassword, true);
+    }
+
+    const nextVersion = (user.tokenVersion ?? 1) + 1;
+    await supabase
+      .from("users")
+      .update({
+        auth_user_id: authUserId,
+        password_hash: newHash,
+        token_version: nextVersion,
+        email_verified_at: userRow.email_verified_at || now,
+        updated_at: now,
+      })
+      .eq("id", user.id);
+
+    return { ok: true };
+  }
+
+  return updateDatabase((db) => {
+    const list = db.authTokens || [];
+    const tok = list.find((t) => t.tokenHash === tokenHash);
+    const check = isStoredTokenValid(tok, rawToken, "password_reset");
+    if (!check.valid || !tok) {
+      return { error: "This password reset link is invalid or expired.", status: 400 };
+    }
+    const user = db.users.find((u) => u.id === tok.userId);
+    if (!user) return { error: "Account not found.", status: 404 };
+    const minLen = user.role === "admin" ? 10 : 8;
+    if (newPassword.length < minLen || newPassword.length > 128) {
+      return {
+        error: `Password must be between ${minLen} and 128 characters.`,
+        status: 400,
+      };
+    }
+    tok.usedAt = now;
+    user.passwordHash = newHash;
+    user.tokenVersion = (user.tokenVersion ?? 1) + 1;
+    user.emailVerified = true;
+    return { ok: true };
+  });
+}
+
+export async function dbConsumeEmailVerificationToken(
+  rawToken: string
+): Promise<{ ok: true; email: string } | { error: string; status: number }> {
+  const tokenHash = hashAuthToken(rawToken);
+  const now = new Date().toISOString();
+
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    const { data: tok } = await supabase
+      .from("auth_tokens")
+      .select("id, user_id, purpose, token_hash, expires_at, used_at")
+      .eq("token_hash", tokenHash)
+      .maybeSingle();
+
+    const check = isStoredTokenValid(
+      tok
+        ? {
+            tokenHash: String(tok.token_hash),
+            purpose: tok.purpose as AuthTokenPurpose,
+            expiresAt: String(tok.expires_at),
+            usedAt: tok.used_at ? String(tok.used_at) : null,
+          }
+        : null,
+      rawToken,
+      "email_verify"
+    );
+    if (!check.valid) {
+      return {
+        error:
+          check.reason === "expired"
+            ? "This verification link has expired. Request a new verification email."
+            : "This verification link is invalid or has already been used.",
+        status: 400,
+      };
+    }
+
+    const { data: claimed } = await supabase
+      .from("auth_tokens")
+      .update({ used_at: now })
+      .eq("id", tok!.id)
+      .is("used_at", null)
+      .select("user_id")
+      .maybeSingle();
+    if (!claimed) {
+      return { error: "This verification link has already been used.", status: 400 };
+    }
+
+    const { data: userRow } = await supabase
+      .from("users")
+      .select("id, auth_user_id, email")
+      .eq("id", claimed.user_id)
+      .maybeSingle();
+    if (!userRow) return { error: "Account not found.", status: 404 };
+
+    if (userRow.auth_user_id) {
+      await confirmSupabaseAuthEmail(String(userRow.auth_user_id));
+    }
+
+    await supabase
+      .from("users")
+      .update({ email_verified_at: now, updated_at: now })
+      .eq("id", userRow.id);
+
+    return { ok: true, email: String(userRow.email) };
+  }
+
+  return updateDatabase((db) => {
+    const list = db.authTokens || [];
+    const tok = list.find((t) => t.tokenHash === tokenHash);
+    const check = isStoredTokenValid(tok, rawToken, "email_verify");
+    if (!check.valid || !tok) {
+      return { error: "This verification link is invalid or expired.", status: 400 };
+    }
+    const user = db.users.find((u) => u.id === tok.userId);
+    if (!user) return { error: "Account not found.", status: 404 };
+    tok.usedAt = now;
+    user.emailVerified = true;
+    return { ok: true, email: user.email };
+  });
 }
 
 export async function dbUpdateUserAccount(
@@ -815,7 +955,7 @@ export async function dbUpdateUserAccount(
     currentPassword?: string;
     newPassword?: string;
   }
-): Promise<{ user: SafeUser } | { error: string; status: number }> {
+): Promise<{ user: UserRecord } | { error: string; status: number }> {
   const normalizedEmail = body.email?.trim().toLowerCase();
 
   const supabase = getDbClientOrThrowLocal();
@@ -838,10 +978,20 @@ export async function dbUpdateUserAccount(
     const changingEmail =
       Boolean(normalizedEmail) && normalizedEmail !== user.email.toLowerCase();
     if (changingEmail || body.newPassword) {
-      if (
-        !body.currentPassword ||
-        !(await verifyPasswordAsync(body.currentPassword, user.passwordHash))
-      ) {
+      if (!body.currentPassword) {
+        return {
+          error: "Current password is required to change email or password.",
+          status: 400,
+        };
+      }
+      let currentValid = false;
+      if (user.authUserId) {
+        const supaRes = await signInWithSupabaseAuth(user.email, body.currentPassword);
+        currentValid = supaRes.ok;
+      } else {
+        currentValid = await verifyPasswordAsync(body.currentPassword, user.passwordHash);
+      }
+      if (!currentValid) {
         return {
           error: "Current password is required to change email or password.",
           status: 400,
@@ -849,6 +999,7 @@ export async function dbUpdateUserAccount(
       }
     }
 
+    let authUserId = user.authUserId;
     if (changingEmail && normalizedEmail) {
       const { data: dup } = await supabase
         .from("users")
@@ -858,6 +1009,12 @@ export async function dbUpdateUserAccount(
         .maybeSingle();
       if (dup) {
         return { error: "Another account already uses this email.", status: 409 };
+      }
+      if (authUserId) {
+        const synced = await updateSupabaseAuthEmail(authUserId, normalizedEmail);
+        if (!synced) {
+          return { error: "Unable to update login email.", status: 500 };
+        }
       }
       updates.email = normalizedEmail;
     }
@@ -871,16 +1028,35 @@ export async function dbUpdateUserAccount(
         };
       }
       updates.password_hash = await hashPasswordAsync(body.newPassword);
+      updates.token_version = (user.tokenVersion ?? 1) + 1;
+
+      if (!authUserId) {
+        const provisioned = await provisionSupabaseAuthUser({
+          email: (updates.email as string) || user.email,
+          password: body.newPassword,
+          fullName: (updates.full_name as string) || user.fullName,
+          role: user.role,
+          emailConfirmed: true,
+        });
+        if ("authUserId" in provisioned) {
+          authUserId = provisioned.authUserId;
+          updates.auth_user_id = authUserId;
+        }
+      } else {
+        await updateSupabaseAuthPasswordAndRevokeSessions(authUserId, body.newPassword, true);
+      }
     }
 
     const { data: updated, error } = await supabase
       .from("users")
       .update(updates)
       .eq("id", userId)
-      .select("id, full_name, email, phone, role, city, avatar_url, is_active, created_at")
+      .select(
+        "id, auth_user_id, full_name, email, phone, role, city, avatar_url, is_active, email_verified_at, token_version, created_at"
+      )
       .single();
     if (error || !updated) return { error: "Unable to update account.", status: 500 };
-    return { user: toSafeUser(mapUserRow(updated)) };
+    return { user: mapUserRow(updated) };
   }
 
   const verifiedLocalCurrent = body.currentPassword
@@ -929,8 +1105,9 @@ export async function dbUpdateUserAccount(
         };
       }
       user.passwordHash = newLocalHash!;
+      user.tokenVersion = (user.tokenVersion ?? 1) + 1;
     }
-    return { user: toSafeUser(user) };
+    return { user };
   });
 }
 
@@ -953,7 +1130,15 @@ export async function dbUpdateProviderProfile(
 ): Promise<{ provider: ProviderRecord } | { error: string; status: number }> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
+    const { data: ownRow } = await supabase
+      .from("providers")
+      .select("id, user_id")
+      .eq("id", providerId)
+      .maybeSingle();
+    if (!ownRow) return { error: "Provider not found.", status: 404 };
+    if (actor.role !== "admin" && String(ownRow.user_id) !== actor.userId) {
+      return { error: "Forbidden", status: 403 };
+    }
 
     const updates: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
@@ -989,9 +1174,8 @@ export async function dbUpdateProviderProfile(
       .select("*")
       .single();
     if (error || !updated) return { error: "Update failed.", status: 500 };
-    return {
-      provider: mapProviderRow(updated, maps.usersById, maps.categoriesBySlug),
-    };
+    const maps = await fetchScopedMaps(supabase, { providerRows: [updated as DbRow] });
+    return { provider: maps.providers[0] };
   }
 
   return updateDatabase((db) => {
@@ -1033,36 +1217,63 @@ export async function dbGetBookingsForActor(actor: {
 }): Promise<{ bookings: BookingRecord[]; commissions: CommissionRecord[] }> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
+    // Only this actor's rows are queried; admins get the most recent page.
+    const MAX_ROWS = 500;
+    let providerId: string | null = null;
+    if (actor.role === "provider") {
+      const { data: prov } = await supabase
+        .from("providers")
+        .select("id")
+        .eq("user_id", actor.userId)
+        .maybeSingle();
+      if (!prov) return { bookings: [], commissions: [] };
+      providerId = String(prov.id);
+    }
+
+    let bookingQuery = supabase
+      .from("bookings")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(MAX_ROWS);
+    if (actor.role === "customer") bookingQuery = bookingQuery.eq("customer_id", actor.userId);
+    if (providerId) bookingQuery = bookingQuery.eq("provider_id", providerId);
+
+    let commissionQuery = supabase
+      .from("commissions")
+      .select("*")
+      .order("recorded_at", { ascending: false })
+      .limit(MAX_ROWS);
+    if (providerId) commissionQuery = commissionQuery.eq("provider_id", providerId);
+
+    const wantsCommissions = actor.role !== "customer";
+    const [bkgRes, comRes] = await Promise.all([
+      bookingQuery,
+      wantsCommissions
+        ? commissionQuery
+        : Promise.resolve({ data: [] as DbRow[] }),
+    ]);
+    const bookingRows = (bkgRes.data || []) as DbRow[];
+    const commissionRows = (comRes.data || []) as DbRow[];
+
+    const maps = await fetchScopedMaps(supabase, {
+      providerIds: [
+        ...bookingRows.map((r) => String(r.provider_id)),
+        ...commissionRows.map((r) => String(r.provider_id)),
+      ],
+      userIds: [
+        ...bookingRows.map((r) => String(r.customer_id)),
+        ...commissionRows.map((r) => String(r.customer_id)),
+      ],
       includeContactFields: true,
     });
-    const [bkgRes, comRes] = await Promise.all([
-      supabase.from("bookings").select("*").order("created_at", { ascending: false }),
-      supabase.from("commissions").select("*").order("recorded_at", { ascending: false }),
-    ]);
-    const allBookings = (bkgRes.data || []).map((r) =>
+    const bookings = bookingRows.map((r) =>
       mapBookingRow(r, maps.usersById, maps.providersById)
     );
-    const bookingsById = new Map(allBookings.map((b) => [b.id, b]));
-    const allCommissions = (comRes.data || []).map((r) =>
+    const bookingsById = new Map(bookings.map((b) => [b.id, b]));
+    const commissions = commissionRows.map((r) =>
       mapCommissionRow(r, bookingsById, maps.usersById, maps.providersById)
     );
-
-    if (actor.role === "admin") {
-      return { bookings: allBookings, commissions: allCommissions };
-    }
-    if (actor.role === "provider") {
-      const provider = maps.providers.find((p) => p.userId === actor.userId);
-      if (!provider) return { bookings: [], commissions: [] };
-      return {
-        bookings: allBookings.filter((b) => b.providerId === provider.id),
-        commissions: allCommissions.filter((c) => c.providerId === provider.id),
-      };
-    }
-    return {
-      bookings: allBookings.filter((b) => b.customerId === actor.userId),
-      commissions: [],
-    };
+    return { bookings, commissions };
   }
 
   const db = readDatabase();
@@ -1097,40 +1308,17 @@ export async function dbGetBookingsForActor(actor: {
 export async function dbGetBookingById(bookingId: string): Promise<BookingRecord | null> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
-      includeContactFields: true,
-    });
     const { data } = await supabase
       .from("bookings")
       .select("*")
       .eq("id", bookingId)
       .maybeSingle();
-    return data ? mapBookingRow(data, maps.usersById, maps.providersById) : null;
+    if (!data) return null;
+    const maps = await fetchScopedMaps(supabase, scopeForBookingRows([data as DbRow]));
+    return mapBookingRow(data, maps.usersById, maps.providersById);
   }
   const db = readDatabase();
   return db.bookings.find((b) => b.id === bookingId) || null;
-}
-
-function resolveInitialBookingPrice(
-  provider: ProviderRecord,
-  serviceName?: string
-): { resolvedServiceName: string; priceINR: number } {
-  const requested = serviceName?.trim();
-  const matched = requested
-    ? provider.availableServices.find(
-        (s) => s.title.trim().toLowerCase() === requested.toLowerCase()
-      )
-    : undefined;
-  if (matched) {
-    return {
-      resolvedServiceName: matched.title,
-      priceINR: matched.price > 0 ? matched.price : provider.startingPrice,
-    };
-  }
-  return {
-    resolvedServiceName: requested || `${provider.categoryName} Package`,
-    priceINR: provider.startingPrice,
-  };
 }
 
 export async function dbCreateBooking(
@@ -1145,66 +1333,12 @@ export async function dbCreateBooking(
     guestCount?: number;
     notes?: string;
     requestType?: "enquiry" | "booking";
-  }
+  },
+  options?: { supabase?: SupabaseClient }
 ): Promise<{ booking: BookingRecord } | { error: string; status: number }> {
-  const supabase = getDbClientOrThrowLocal();
+  const supabase = options?.supabase ?? getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
-      includeContactFields: true,
-    });
-    const customer = maps.usersById.get(customerId);
-    const provider = maps.providersById.get(input.providerId);
-    if (!customer || customer.role !== "customer") {
-      return { error: "Customer account not found.", status: 404 };
-    }
-    if (!provider || provider.approvalStatus !== "approved") {
-      return { error: "Selected provider is unavailable.", status: 404 };
-    }
-    if (provider.userId === customer.id) {
-      return { error: "You cannot book your own service listing.", status: 403 };
-    }
-
-    const reqType = input.requestType === "enquiry" ? "enquiry" : "booking";
-    const { resolvedServiceName, priceINR } = resolveInitialBookingPrice(
-      provider,
-      input.serviceName
-    );
-    const breakdown = calculateCommission(priceINR);
-    const now = new Date().toISOString();
-
-    const { data: inserted, error } = await supabase
-      .from("bookings")
-      .insert({
-        id: crypto.randomUUID(),
-        booking_code: buildBookingCode(),
-        customer_id: customer.id,
-        provider_id: provider.id,
-        service_name: resolvedServiceName,
-        event_type: input.eventType.trim(),
-        event_date: input.eventDate,
-        event_city: input.eventCity.trim(),
-        event_venue: input.eventVenue?.trim() || "",
-        guest_count: input.guestCount ? Number(input.guestCount) : null,
-        notes: input.notes?.trim() || "",
-        request_type: reqType,
-        status: reqType === "enquiry" ? "enquiry" : "pending",
-        total_deal_amount: breakdown.totalDealAmount,
-        advance_amount: 0,
-        commission_rate: breakdown.commissionRate,
-        payment_gateway_status: "ready_for_razorpay",
-        created_at: now,
-        updated_at: now,
-      })
-      .select("*")
-      .single();
-
-    if (error || !inserted) {
-      console.error("Create booking error:", error?.message);
-      return { error: "Unable to create booking.", status: 500 };
-    }
-    return {
-      booking: mapBookingRow(inserted, maps.usersById, maps.providersById),
-    };
+    return createBookingWithSupabase(supabase, customerId, input);
   }
 
   return updateDatabase((db) => {
@@ -1260,112 +1394,6 @@ export async function dbCreateBooking(
   });
 }
 
-const PROVIDER_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
-  enquiry: ["enquiry", "pending", "accepted", "rejected", "cancelled"],
-  pending: ["pending", "accepted", "rejected", "cancelled"],
-  accepted: ["accepted", "confirmed", "completed", "cancelled"],
-  confirmed: ["confirmed", "completed", "cancelled"],
-  completed: ["completed"],
-  rejected: ["rejected"],
-  cancelled: ["cancelled"],
-};
-
-const CUSTOMER_CANCELLABLE = new Set<BookingStatus>([
-  "enquiry",
-  "pending",
-  "accepted",
-  "confirmed",
-]);
-
-function validateBookingTransition(params: {
-  actorRole: UserRole;
-  isProviderOwner: boolean;
-  isCustomerOwner: boolean;
-  isAdmin: boolean;
-  current: BookingRecord;
-  body: {
-    status?: BookingStatus;
-    totalDealAmount?: number;
-    advanceAmount?: number;
-  };
-}):
-  | {
-      nextStatus: BookingStatus;
-      nextDealAmount: number;
-      nextAdvanceAmount: number;
-    }
-  | { error: string; status: number } {
-  const { isProviderOwner, isCustomerOwner, isAdmin, current, body } = params;
-  const nextStatus = body.status || current.status;
-
-  if (isCustomerOwner && !isAdmin) {
-    if (body.totalDealAmount !== undefined || body.advanceAmount !== undefined) {
-      return { error: "Customers cannot modify deal amounts.", status: 403 };
-    }
-    if (nextStatus !== current.status) {
-      if (nextStatus !== "cancelled" || !CUSTOMER_CANCELLABLE.has(current.status)) {
-        return {
-          error: "Customers can only cancel active uncompleted bookings.",
-          status: 403,
-        };
-      }
-    }
-  } else if (isProviderOwner && !isAdmin) {
-    const allowed = PROVIDER_TRANSITIONS[current.status] || [];
-    if (!allowed.includes(nextStatus)) {
-      return {
-        error: `Cannot change booking status from ${current.status} to ${nextStatus}.`,
-        status: 400,
-      };
-    }
-    if (
-      body.totalDealAmount !== undefined &&
-      body.totalDealAmount !== current.totalDealAmount &&
-      !["enquiry", "pending"].includes(current.status)
-    ) {
-      return {
-        error: "Deal amount is locked once accepted. Contact SNVORA support for revisions.",
-        status: 403,
-      };
-    }
-  }
-
-  let nextDealAmount = current.totalDealAmount;
-  if (body.totalDealAmount !== undefined) {
-    if (!Number.isFinite(body.totalDealAmount) || body.totalDealAmount < 500) {
-      return {
-        error: "Deal amount must be at least ₹500.",
-        status: 400,
-      };
-    }
-    if (body.totalDealAmount > MAX_DEAL_AMOUNT_INR) {
-      return { error: "Deal amount exceeds supported maximum.", status: 400 };
-    }
-    nextDealAmount = calculateCommission(body.totalDealAmount).totalDealAmount;
-  }
-
-  if (DEAL_ACTIVE_STATUSES.has(nextStatus) && nextDealAmount < 500) {
-    return {
-      error: "Confirmed or accepted deals require an agreed amount of at least ₹500.",
-      status: 400,
-    };
-  }
-
-  let nextAdvanceAmount = current.advanceAmount;
-  if (body.advanceAmount !== undefined) {
-    const rounded = Math.round(body.advanceAmount);
-    if (!Number.isFinite(rounded) || rounded < 0 || rounded > nextDealAmount) {
-      return {
-        error: "Advance amount must be between ₹0 and the total deal amount.",
-        status: 400,
-      };
-    }
-    nextAdvanceAmount = rounded;
-  }
-
-  return { nextStatus, nextDealAmount, nextAdvanceAmount };
-}
-
 export async function dbUpdateBooking(
   bookingId: string,
   actor: { userId: string; role: UserRole },
@@ -1373,110 +1401,12 @@ export async function dbUpdateBooking(
     status?: BookingStatus;
     totalDealAmount?: number;
     advanceAmount?: number;
-  }
+  },
+  options?: { supabase?: SupabaseClient }
 ): Promise<{ booking: BookingRecord } | { error: string; status: number }> {
-  const supabase = getDbClientOrThrowLocal();
+  const supabase = options?.supabase ?? getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
-      includeContactFields: true,
-    });
-    const { data: bkgRow } = await supabase
-      .from("bookings")
-      .select("*")
-      .eq("id", bookingId)
-      .maybeSingle();
-    if (!bkgRow) return { error: "Booking not found.", status: 404 };
-
-    const current = mapBookingRow(bkgRow, maps.usersById, maps.providersById);
-    const provider = maps.providersById.get(current.providerId);
-    const isProviderOwner =
-      actor.role === "provider" && provider?.userId === actor.userId;
-    const isCustomerOwner =
-      actor.role === "customer" && current.customerId === actor.userId;
-    const isAdmin = actor.role === "admin";
-
-    if (!isProviderOwner && !isCustomerOwner && !isAdmin) {
-      return { error: "Forbidden", status: 403 };
-    }
-
-    const validated = validateBookingTransition({
-      actorRole: actor.role,
-      isProviderOwner,
-      isCustomerOwner,
-      isAdmin,
-      current,
-      body,
-    });
-    if ("error" in validated) return validated;
-
-    const { nextStatus, nextDealAmount, nextAdvanceAmount } = validated;
-    const now = new Date().toISOString();
-
-    const { data: updatedRow, error } = await supabase
-      .from("bookings")
-      .update({
-        total_deal_amount: nextDealAmount,
-        advance_amount: nextAdvanceAmount,
-        status: nextStatus,
-        updated_at: now,
-      })
-      .eq("id", bookingId)
-      .select("*")
-      .single();
-    if (error || !updatedRow) return { error: "Unable to update booking.", status: 500 };
-
-    // Sync 2% commission ledger
-    const { data: existingCom } = await supabase
-      .from("commissions")
-      .select("*")
-      .eq("booking_id", bookingId)
-      .maybeSingle();
-
-    if (DEAL_ACTIVE_STATUSES.has(nextStatus) && nextDealAmount > 0) {
-      const breakdown = calculateCommission(nextDealAmount);
-      const dealStatus = nextStatus === "completed" ? "completed" : "active";
-      if (existingCom) {
-        if (existingCom.settlement_status !== "settled") {
-          await supabase
-            .from("commissions")
-            .update({
-              total_deal_amount: breakdown.totalDealAmount,
-              commission_amount: breakdown.commissionAmount,
-              provider_net_amount: breakdown.providerNetAmount,
-              deal_status: dealStatus,
-            })
-            .eq("booking_id", bookingId);
-        } else {
-          await supabase
-            .from("commissions")
-            .update({ deal_status: dealStatus })
-            .eq("booking_id", bookingId);
-        }
-      } else {
-        await supabase.from("commissions").insert({
-          id: crypto.randomUUID(),
-          booking_id: bookingId,
-          provider_id: current.providerId,
-          customer_id: current.customerId,
-          total_deal_amount: breakdown.totalDealAmount,
-          commission_rate: breakdown.commissionRate,
-          commission_amount: breakdown.commissionAmount,
-          provider_net_amount: breakdown.providerNetAmount,
-          deal_status: dealStatus,
-          settlement_status: "pending",
-          recorded_at: now,
-        });
-      }
-    } else if (existingCom) {
-      await supabase
-        .from("commissions")
-        .update({ deal_status: "cancelled" })
-        .eq("booking_id", bookingId);
-    }
-
-    return {
-      booking: mapBookingRow(updatedRow, maps.usersById, maps.providersById),
-    };
+    return updateBookingWithSupabase(supabase, bookingId, actor, body);
   }
 
   return updateDatabase((db) => {
@@ -1580,84 +1510,17 @@ export async function dbRecordRazorpayOrder(
 export async function dbConfirmOnlinePayment(
   bookingId: string,
   razorpayOrderId: string,
-  razorpayPaymentId: string
+  razorpayPaymentId: string,
+  options?: { supabase?: SupabaseClient }
 ): Promise<{ booking: BookingRecord } | { error: string; status: number }> {
-  const supabase = getDbClientOrThrowLocal();
+  const supabase = options?.supabase ?? getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
-      includeContactFields: true,
-    });
-    const { data: row } = await supabase
-      .from("bookings")
-      .select("*")
-      .eq("id", bookingId)
-      .maybeSingle();
-    if (!row) return { error: "Booking not found.", status: 404 };
-    const current = mapBookingRow(row, maps.usersById, maps.providersById);
-
-    if (current.razorpayOrderId !== razorpayOrderId) {
-      return { error: "Razorpay order mismatch.", status: 400 };
-    }
-    if (current.status === "cancelled" || current.status === "rejected") {
-      return { error: "Cannot confirm payment on a closed booking.", status: 409 };
-    }
-    if (current.paymentGatewayStatus === "paid_online") {
-      return { booking: current };
-    }
-
-    const nextStatus: BookingStatus =
-      current.status === "completed" ? "completed" : "confirmed";
-    const now = new Date().toISOString();
-
-    const { data: updatedRow, error } = await supabase
-      .from("bookings")
-      .update({
-        status: nextStatus,
-        payment_gateway_status: "paid_online",
-        razorpay_order_id: razorpayOrderId,
-        razorpay_payment_id: razorpayPaymentId,
-        updated_at: now,
-      })
-      .eq("id", bookingId)
-      .select("*")
-      .single();
-
-    if (error || !updatedRow) {
-      return { error: "Unable to record online payment.", status: 500 };
-    }
-
-    const breakdown = calculateCommission(current.totalDealAmount);
-    const dealStatus = nextStatus === "completed" ? "completed" : "active";
-    const { data: existingCom } = await supabase
-      .from("commissions")
-      .select("id")
-      .eq("booking_id", bookingId)
-      .maybeSingle();
-
-    if (existingCom) {
-      await supabase
-        .from("commissions")
-        .update({ deal_status: dealStatus })
-        .eq("booking_id", bookingId);
-    } else if (breakdown.totalDealAmount > 0) {
-      await supabase.from("commissions").insert({
-        id: crypto.randomUUID(),
-        booking_id: bookingId,
-        provider_id: current.providerId,
-        customer_id: current.customerId,
-        total_deal_amount: breakdown.totalDealAmount,
-        commission_rate: breakdown.commissionRate,
-        commission_amount: breakdown.commissionAmount,
-        provider_net_amount: breakdown.providerNetAmount,
-        deal_status: dealStatus,
-        settlement_status: "pending",
-        recorded_at: now,
-      });
-    }
-
-    return {
-      booking: mapBookingRow(updatedRow, maps.usersById, maps.providersById),
-    };
+    return confirmOnlinePaymentWithSupabase(
+      supabase,
+      bookingId,
+      razorpayOrderId,
+      razorpayPaymentId
+    );
   }
 
   return updateDatabase((db) => {
@@ -1719,16 +1582,21 @@ export async function dbGetSavedProviders(customerId: string): Promise<{
 }> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
     const { data } = await supabase
       .from("saved_providers")
       .select("provider_id")
       .eq("customer_id", customerId);
     const ids = (data || []).map((r) => String(r.provider_id));
-    const providers = maps.providers.filter(
-      (p) => ids.includes(p.id) && p.approvalStatus === "approved"
-    );
-    return { savedProviderIds: ids, savedProviders: providers };
+    if (ids.length === 0) return { savedProviderIds: [], savedProviders: [] };
+    const { data: provRows } = await supabase
+      .from("providers")
+      .select("*")
+      .in("id", ids)
+      .eq("approval_status", "approved");
+    const maps = await fetchScopedMaps(supabase, {
+      providerRows: (provRows || []) as DbRow[],
+    });
+    return { savedProviderIds: ids, savedProviders: maps.providers };
   }
 
   const db = readDatabase();
@@ -1818,18 +1686,23 @@ export async function dbGetReviews(opts: {
   const maskPublic = !opts.includeHidden && !opts.customerId;
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase);
     let query = supabase
       .from("reviews")
       .select("*")
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(200);
     if (opts.providerId) query = query.eq("provider_id", opts.providerId);
     if (opts.customerId) query = query.eq("customer_id", opts.customerId);
     if (!opts.includeHidden && !opts.customerId) {
       query = query.eq("is_visible", true);
     }
     const { data } = await query;
-    return (data || []).map((r) =>
+    const rows = (data || []) as DbRow[];
+    const maps = await fetchScopedMaps(supabase, {
+      providerIds: rows.map((r) => String(r.provider_id)),
+      userIds: rows.map((r) => String(r.customer_id)),
+    });
+    return rows.map((r) =>
       mapReviewRow(r, maps.usersById, maps.providersById, maskPublic)
     );
   }
@@ -1856,15 +1729,13 @@ export async function dbCreateReview(
 ): Promise<{ review: ReviewRecord } | { error: string; status: number }> {
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
-      includeContactFields: true,
-    });
     const { data: bkgRow } = await supabase
       .from("bookings")
       .select("*")
       .eq("id", input.bookingId)
       .maybeSingle();
     if (!bkgRow) return { error: "Booking not found.", status: 404 };
+    const maps = await fetchScopedMaps(supabase, scopeForBookingRows([bkgRow as DbRow]));
     const booking = mapBookingRow(bkgRow, maps.usersById, maps.providersById);
 
     if (booking.customerId !== customerId) {
@@ -2046,6 +1917,24 @@ export async function dbCreateSupportTicket(input: {
   });
 }
 
+/** Admin-only: the dashboard really does need every user and provider (capped). */
+async function fetchAllMapsForAdmin(supabase: SupabaseClient) {
+  const [usersRes, catsRes, provsRes] = await Promise.all([
+    supabase.from("users").select(USER_CONTACT_COLUMNS).limit(5000),
+    supabase.from("categories").select("*").order("sort_order", { ascending: true }),
+    supabase.from("providers").select("*").limit(5000),
+  ]);
+  const users = ((usersRes.data || []) as unknown as DbRow[]).map((r) => mapUserRow(r));
+  const categories = ((catsRes.data || []) as DbRow[]).map((r) => mapCategoryRow(r));
+  const usersById = new Map(users.map((u) => [u.id, u]));
+  const categoriesBySlug = new Map(categories.map((c) => [c.slug, c]));
+  const providers = ((provsRes.data || []) as DbRow[]).map((r) =>
+    mapProviderRow(r, usersById, categoriesBySlug)
+  );
+  const providersById = new Map(providers.map((p) => [p.id, p]));
+  return { users, categories, providers, usersById, categoriesBySlug, providersById };
+}
+
 export async function dbGetAdminOverview() {
   let users: UserRecord[];
   let categories: CategoryRecord[];
@@ -2057,18 +1946,16 @@ export async function dbGetAdminOverview() {
 
   const supabase = getDbClientOrThrowLocal();
   if (supabase) {
-    const maps = await fetchSupabaseHydrationMaps(supabase, {
-      includeContactFields: true,
-    });
+    const maps = await fetchAllMapsForAdmin(supabase);
     users = maps.users;
     categories = maps.categories;
     providers = maps.providers;
 
     const [bkgRes, comRes, revRes, tktRes] = await Promise.all([
-      supabase.from("bookings").select("*").order("created_at", { ascending: false }),
-      supabase.from("commissions").select("*").order("recorded_at", { ascending: false }),
-      supabase.from("reviews").select("*").order("created_at", { ascending: false }),
-      supabase.from("support_tickets").select("*").order("created_at", { ascending: false }),
+      supabase.from("bookings").select("*").order("created_at", { ascending: false }).limit(1000),
+      supabase.from("commissions").select("*").order("recorded_at", { ascending: false }).limit(1000),
+      supabase.from("reviews").select("*").order("created_at", { ascending: false }).limit(1000),
+      supabase.from("support_tickets").select("*").order("created_at", { ascending: false }).limit(500),
     ]);
 
     bookings = (bkgRes.data || []).map((r) =>
@@ -2443,17 +2330,37 @@ export async function dbRunAdminAction(body: {
 
 export async function dbGetHealthDiagnostics() {
   const supabaseActive = isSupabaseConfigured();
-  const categories = await dbGetCategories();
-  const providers = await dbGetProviders({ includeUnapproved: true });
+  let counts = { categories: 0, providers: 0, approvedProviders: 0 };
+
+  const supabase = getDbClientOrThrowLocal();
+  if (supabase) {
+    const [cats, provs, approved] = await Promise.all([
+      supabase.from("categories").select("*", { count: "exact", head: true }),
+      supabase.from("providers").select("*", { count: "exact", head: true }),
+      supabase
+        .from("providers")
+        .select("*", { count: "exact", head: true })
+        .eq("approval_status", "approved"),
+    ]);
+    counts = {
+      categories: cats.count ?? 0,
+      providers: provs.count ?? 0,
+      approvedProviders: approved.count ?? 0,
+    };
+  } else {
+    const db = readDatabase();
+    counts = {
+      categories: db.categories.length,
+      providers: db.providers.length,
+      approvedProviders: db.providers.filter((p) => p.approvalStatus === "approved").length,
+    };
+  }
+
   return {
     status: "ok",
     backendEngine: supabaseActive ? "supabase_postgresql" : "local_json_store",
     storageEngine: supabaseActive ? "supabase_storage_ready" : "local_public_uploads",
-    counts: {
-      categories: categories.length,
-      providers: providers.length,
-      approvedProviders: providers.filter((p) => p.approvalStatus === "approved").length,
-    },
+    counts,
     timestamp: new Date().toISOString(),
   };
 }

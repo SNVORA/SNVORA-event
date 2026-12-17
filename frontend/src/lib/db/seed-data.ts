@@ -1,13 +1,13 @@
 import { hashPassword } from "@/lib/auth";
 import { calculateCommission } from "@/lib/commission";
-import { DatabaseSchema } from "@/types";
+import { DatabaseSchema, UserRecord } from "@/types";
 
 export function createInitialSeedData(): DatabaseSchema {
   const demoCustomerHash = hashPassword("Customer@123");
   const demoProviderHash = hashPassword("Provider@123");
   const demoAdminHash = hashPassword("Admin@123");
 
-  const users: DatabaseSchema["users"] = [
+  const seedUsers: Array<Omit<UserRecord, "emailVerified" | "tokenVersion">> = [
     {
       id: "usr-admin-1",
       fullName: "Aarav Mehta (SNVORA Admin)",
@@ -141,6 +141,12 @@ export function createInitialSeedData(): DatabaseSchema {
       createdAt: "2026-03-01T10:00:00.000Z",
     },
   ];
+
+  const users: DatabaseSchema["users"] = seedUsers.map((u) => ({
+    ...u,
+    emailVerified: true,
+    tokenVersion: 1,
+  }));
 
   const categories: DatabaseSchema["categories"] = [
     {

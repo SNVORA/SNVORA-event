@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { dbConfirmOnlinePaymentByOrder } from "@/lib/db/service";
+import { getRequestId, logApiError } from "@/lib/logger";
 import { verifyRazorpayWebhookSignature } from "@/lib/payments/razorpay";
 
-const seenWebhookEvents = new Set<string>();
-
+// Razorpay retries webhooks, and Vercel runs many serverless instances, so an
+// in-memory "seen events" set cannot dedupe anything. Idempotency lives in the
+// database instead: dbConfirmOnlinePaymentByOrder only transitions a booking out of
+// a not-yet-paid state once, so replays are harmless no-ops.
 export async function POST(request: Request) {
+  const requestId = getRequestId(request);
   try {
     const rawBody = await request.text();
     const signature = request.headers.get("x-razorpay-signature");
@@ -14,11 +18,6 @@ export async function POST(request: Request) {
         { error: "Invalid webhook signature." },
         { status: 400 }
       );
-    }
-
-    const eventId = request.headers.get("x-razorpay-event-id")?.trim();
-    if (eventId && seenWebhookEvents.has(eventId)) {
-      return NextResponse.json({ received: true, deduplicated: true });
     }
 
     const event = JSON.parse(rawBody) as {
@@ -41,17 +40,9 @@ export async function POST(request: Request) {
       }
     }
 
-    if (eventId) {
-      seenWebhookEvents.add(eventId);
-      if (seenWebhookEvents.size > 1000) {
-        const first = seenWebhookEvents.values().next().value;
-        if (first) seenWebhookEvents.delete(first);
-      }
-    }
-
     return NextResponse.json({ received: true });
   } catch (err) {
-    console.error("Razorpay webhook error:", err);
+    logApiError("/api/payments/webhook", err, { requestId });
     return NextResponse.json(
       { error: "Webhook processing error." },
       { status: 500 }

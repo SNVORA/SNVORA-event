@@ -1,19 +1,16 @@
 import { NextResponse } from "next/server";
+import { setSessionCookie, toSafeUser } from "@/lib/auth";
+import { dbAuthenticateUser } from "@/lib/db/service";
+import { getRequestId, logApiError } from "@/lib/logger";
 import {
-  runDummyPasswordCheck,
-  setSessionCookie,
-  toSafeUser,
-  verifyPasswordAsync,
-} from "@/lib/auth";
-import { dbFindUserByEmail } from "@/lib/db/service";
-import {
-  checkRateLimit,
   getClientIp,
   isValidEmail,
+  rateLimitOrResponse,
   verifySameOrigin,
 } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const requestId = getRequestId(request);
   if (!verifySameOrigin(request)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
@@ -36,39 +33,36 @@ export async function POST(request: Request) {
     }
 
     const ip = getClientIp(request);
-    const ipLimit = checkRateLimit(`login:ip:${ip}`, 20, 10 * 60 * 1000);
-    const emailLimit = checkRateLimit(`login:email:${email}`, 10, 10 * 60 * 1000);
-    if (!ipLimit.allowed || !emailLimit.allowed) {
-      return NextResponse.json(
-        { error: "Too many login attempts. Please wait a few minutes and try again." },
-        { status: 429 }
-      );
-    }
+    const blocked =
+      (await rateLimitOrResponse(
+        `login:ip:${ip}`,
+        20,
+        10 * 60 * 1000,
+        "Too many login attempts. Please wait a few minutes and try again."
+      )) ||
+      (await rateLimitOrResponse(
+        `login:email:${ip}:${email}`,
+        10,
+        10 * 60 * 1000,
+        "Too many login attempts. Please wait a few minutes and try again."
+      ));
+    if (blocked) return blocked;
 
-    const user = await dbFindUserByEmail(email);
-
-    if (!user) {
-      await runDummyPasswordCheck(password);
+    const auth = await dbAuthenticateUser(email, password);
+    if (!auth.ok) {
+      if (auth.reason === "suspended") {
+        return NextResponse.json(
+          { error: "Your account has been suspended. Please contact SNVORA support." },
+          { status: 403 }
+        );
+      }
       return NextResponse.json(
         { error: "Invalid email or password." },
         { status: 401 }
       );
     }
 
-    const valid = await verifyPasswordAsync(password, user.passwordHash);
-    if (!valid) {
-      return NextResponse.json(
-        { error: "Invalid email or password." },
-        { status: 401 }
-      );
-    }
-
-    if (!user.isActive) {
-      return NextResponse.json(
-        { error: "Your account has been suspended. Please contact SNVORA support." },
-        { status: 403 }
-      );
-    }
+    const user = auth.user;
 
     if (body.expectedRole && user.role !== body.expectedRole) {
       return NextResponse.json(
@@ -83,10 +77,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       user: toSafeUser(user),
-      message: "Signed in successfully.",
+      message: user.emailVerified
+        ? "Signed in successfully."
+        : "Signed in! Please verify your email address before booking, reviewing, or paying.",
     });
   } catch (err) {
-    console.error("Login error:", err);
+    logApiError("/api/auth/login", err, { requestId });
     return NextResponse.json(
       { error: "Login failed. Please try again." },
       { status: 500 }

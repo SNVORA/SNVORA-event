@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbUpdateBooking } from "@/lib/db/service";
+import { getRequestId, logApiError } from "@/lib/logger";
 import { verifySameOrigin } from "@/lib/rate-limit";
 import { BookingStatus } from "@/types";
 
@@ -22,6 +23,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -78,7 +80,7 @@ export async function PATCH(
       message: "Booking status and commission ledger updated.",
     });
   } catch (err) {
-    console.error("Booking update error:", err);
+    logApiError("/api/bookings/[id]", err, { requestId, userId: session.userId });
     return NextResponse.json(
       { error: "Unable to update booking." },
       { status: 500 }

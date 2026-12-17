@@ -9,11 +9,29 @@ export async function GET(request: Request) {
   const maxPrice = Number(searchParams.get("maxPrice") || 0);
   const minRating = Number(searchParams.get("minRating") || 0);
   const availableOnly = searchParams.get("availableOnly") === "true";
+  const limit = Number(searchParams.get("limit") || 60);
+  const offset = Number(searchParams.get("offset") || 0);
 
   const [providers, categories] = await Promise.all([
-    dbGetProviders({ q, category, city, maxPrice, minRating, availableOnly }),
+    dbGetProviders({
+      q,
+      category,
+      city,
+      maxPrice,
+      minRating,
+      availableOnly,
+      limit: Number.isFinite(limit) ? limit : 60,
+      offset: Number.isFinite(offset) ? offset : 0,
+    }),
     dbGetCategories(),
   ]);
 
-  return NextResponse.json({ providers, categories });
+  return NextResponse.json(
+    { providers, categories },
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
+    }
+  );
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbGetSavedProviders, dbToggleSavedProvider } from "@/lib/db/service";
-import { verifySameOrigin } from "@/lib/rate-limit";
+import { rateLimitOrResponse, verifySameOrigin } from "@/lib/rate-limit";
 
 export async function GET() {
   const session = await getSessionPayload();
@@ -25,6 +25,9 @@ export async function POST(request: Request) {
       { status: 401 }
     );
   }
+
+  const blocked = await rateLimitOrResponse(`saved:usr:${session.userId}`, 60, 10 * 60 * 1000);
+  if (blocked) return blocked;
 
   try {
     const body = (await request.json()) as {

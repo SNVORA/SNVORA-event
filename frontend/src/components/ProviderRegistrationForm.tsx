@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Trash2, UploadCloud } from "lucide-react";
 import { CategoryRecord } from "@/types";
@@ -50,6 +51,7 @@ export function ProviderRegistrationForm({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files;
@@ -135,9 +137,18 @@ export function ProviderRegistrationForm({
         }),
       });
 
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        requiresVerification?: boolean;
+        message?: string;
+      };
       if (!res.ok) {
         setError(data.error || "Registration failed.");
+      } else if (data.requiresVerification) {
+        setNotice(
+          data.message ||
+            "Please check your email inbox to verify your address, then sign in to your Provider Studio."
+        );
       } else {
         await refreshUser();
         router.push("/dashboard/provider");
@@ -162,6 +173,15 @@ export function ProviderRegistrationForm({
         Complete your business profile below. Once reviewed by SNVORA Admin, your
         listing goes live across India.
       </p>
+
+      {notice && (
+        <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">
+          {notice}{" "}
+          <Link href="/provider/login" className="font-bold underline">
+            Go to Provider Login →
+          </Link>
+        </div>
+      )}
 
       <div className="mt-7 grid gap-5 sm:grid-cols-2">
         <div>

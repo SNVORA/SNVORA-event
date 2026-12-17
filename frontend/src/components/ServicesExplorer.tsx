@@ -37,6 +37,20 @@ export function ServicesExplorer({
     if (lockedCategorySlug) setCategory(lockedCategorySlug);
   }, [lockedCategorySlug]);
 
+  // The /services page is cached and served statically, so it cannot read searchParams
+  // on the server. Apply ?q=, ?city= and ?category= from the URL after hydration instead.
+  useEffect(() => {
+    if (initialQuery || initialCity || initialCategory) return;
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q");
+    const c = params.get("city");
+    const cat = params.get("category");
+    if (q) setQuery(q.slice(0, 80));
+    if (c) setCity(c.slice(0, 80));
+    if (cat && !lockedCategorySlug) setCategory(cat.slice(0, 80));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const filteredProviders = useMemo(() => {
     return initialProviders.filter((p) => {
       if (category && p.categorySlug !== category) return false;

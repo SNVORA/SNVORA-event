@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionPayload } from "@/lib/auth";
 import { dbGetBookingById, dbRecordRazorpayOrder } from "@/lib/db/service";
 import { createRazorpayOrderStub } from "@/lib/payments/razorpay";
+import { getRequestId, logApiError } from "@/lib/logger";
 import { verifySameOrigin } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
@@ -9,9 +10,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
+  const requestId = getRequestId(request);
   const session = await getSessionPayload();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!session.emailVerified && session.role !== "admin") {
+    return NextResponse.json(
+      {
+        error: "Please verify your email address before making a payment.",
+        requiresEmailVerification: true,
+      },
+      { status: 403 }
+    );
   }
 
   try {
@@ -83,7 +94,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(prepared);
   } catch (err) {
-    console.error("Create payment order error:", err);
+    logApiError("/api/payments/create-order", err, {
+      requestId,
+      userId: session.userId,
+    });
     return NextResponse.json(
       { error: "Unable to prepare Razorpay order." },
       { status: 500 }
