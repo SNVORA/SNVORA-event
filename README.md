@@ -7,8 +7,7 @@ SNVORA is an online event-services marketplace connecting families with event pr
 
 ## Repository Structure
 
-- `frontend/` — Complete Next.js App Router application (UI pages, customer/provider/admin dashboards, components, and integrated API routes).
-- `backend/` — Dedicated backend extraction containing Next.js API route handlers (`src/app/api/`), server helpers (`src/lib/`: auth, 2% deal commission ledger, database service, Razorpay integration stubs), TypeScript domain types (`src/types/`), and Supabase PostgreSQL schema (`supabase/schema.sql`).
+- `frontend/` — The complete Next.js App Router application: UI pages, dashboards, components and the API routes (`src/app/api/`). Database helpers, auth, the 2% commission engine and the Razorpay integration live in `src/lib/`; SQL migrations are in `supabase/migrations/`.
 
 ## Local Setup (Frontend)
 
