@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --snvora-plum: #2e094e;
+    --snvora-plum-deep: #1d0533;
+    --snvora-lavender: #f3ecfa;
+    --snvora-gold: #d4af37;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-white text-slate-900 antialiased selection:bg-plum-800 selection:text-white;
+  }
+}
+
+@layer components {
+  .snvora-container {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .snvora-card {
+    @apply rounded-2xl border border-lavender-200/80 bg-white shadow-card transition-all duration-300 hover:-translate-y-1 hover:shadow-card-hover;
+  }
+
+  .snvora-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-plum-800 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-plum-900 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-plum-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .snvora-btn-gold {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-gold-400 via-gold-300 to-gold-500 px-6 py-3 text-sm font-semibold text-plum-950 shadow-gold transition-all duration-200 hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-gold-400 focus:ring-offset-2;
+  }
+
+  .snvora-btn-outline {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-plum-800/25 bg-white px-6 py-3 text-sm font-semibold text-plum-900 transition-all duration-200 hover:border-plum-800 hover:bg-lavender-50 focus:outline-none focus:ring-2 focus:ring-plum-600 focus:ring-offset-2;
+  }
+
+  .snvora-input {
+    @apply w-full rounded-xl border border-lavender-200 bg-white px-4 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 transition focus:border-plum-700 focus:outline-none focus:ring-2 focus:ring-plum-700/15;
+  }
+
+  .snvora-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-plum-900/80;
+  }
+}
