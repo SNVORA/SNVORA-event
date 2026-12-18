@@ -5,13 +5,8 @@ import { ArrowLeft } from "lucide-react";
 import { dbGetCategories, dbGetProviders } from "@/lib/db/service";
 import { ServicesExplorer } from "@/components/ServicesExplorer";
 
-// Cached for 60s; admin actions that change the catalog call revalidatePath.
-export const revalidate = 60;
-
-// Pages are generated on first request, then cached and refreshed every 60s.
-export async function generateStaticParams() {
-  return [];
-}
+// Dynamic rendering so RootLayout attaches per-request CSP nonces cleanly.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
