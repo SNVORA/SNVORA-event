@@ -36,7 +36,7 @@ export function SnvoraLogo({
             light ? "text-white" : "text-plum-950"
           }`}
         >
-          SNVORA
+          SNVIBE
         </span>
         <span
           className={`block text-[9px] font-medium uppercase tracking-[0.22em] ${

@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ticket,
-        message: "Your enquiry has been received. SNVORA support will respond shortly.",
+        message: "Your enquiry has been received. SNVIBE support will respond shortly.",
       },
       { status: 201 }
     );

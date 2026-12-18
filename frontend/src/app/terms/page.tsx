@@ -5,7 +5,7 @@ export default function TermsPage() {
         <div className="snvora-container max-w-3xl">
           <h1 className="font-display text-4xl font-bold">Terms &amp; Conditions</h1>
           <p className="mt-2 text-xs text-lavender-200">
-            Effective Date: December 2026 • SNVORA — Every Celebration, One Destination.
+            Effective Date: December 2026 • SNVIBE — Every Celebration, One Destination.
           </p>
         </div>
       </section>
@@ -16,7 +16,7 @@ export default function TermsPage() {
             1. Marketplace Role
           </h2>
           <p className="mt-2">
-            SNVORA operates an online event-services marketplace connecting customers
+            SNVIBE operates an online event-services marketplace connecting customers
             across India with independent caterers, decorators, photographers, makeup
             and mehndi artists, DJs, planners, and venue owners.
           </p>
@@ -24,13 +24,13 @@ export default function TermsPage() {
 
         <section>
           <h2 className="font-display text-2xl font-bold text-plum-950">
-            2. SNVORA 2% Commission Policy
+            2. SNVIBE 2% Commission Policy
           </h2>
           <p className="mt-2">
-            For every successful deal generated through SNVORA, SNVORA charges a{" "}
+            For every successful deal generated through SNVIBE, SNVIBE charges a{" "}
             <strong>2% commission on the TOTAL AGREED DEAL AMOUNT</strong> (not merely
             on any advance or token payment). Example: On a total deal value of
-            ₹50,000, SNVORA&apos;s commission is ₹1,000 and the provider&apos;s net
+            ₹50,000, SNVIBE&apos;s commission is ₹1,000 and the provider&apos;s net
             payable amount is ₹49,000 before any other applicable statutory or gateway
             charges.
           </p>
@@ -41,7 +41,7 @@ export default function TermsPage() {
             3. Provider Verification &amp; Conduct
           </h2>
           <p className="mt-2">
-            All service provider listings are subject to SNVORA Admin approval.
+            All service provider listings are subject to SNVIBE Admin approval.
             Providers must upload authentic portfolio media and honor confirmed deal
             terms and pricing.
           </p>
@@ -53,7 +53,7 @@ export default function TermsPage() {
           </h2>
           <p className="mt-2">
             Only verified customers with completed bookings may submit reviews.
-            Complaints and disputes may be escalated through the SNVORA Contact &amp;
+            Complaints and disputes may be escalated through the SNVIBE Contact &amp;
             Support Center for administrative resolution.
           </p>
         </section>

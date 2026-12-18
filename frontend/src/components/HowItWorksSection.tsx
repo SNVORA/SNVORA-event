@@ -39,7 +39,7 @@ const customerSteps = [
 const providerSteps = [
   {
     step: "01",
-    title: "Register on SNVORA",
+    title: "Register on SNVIBE",
     desc: "Submit your event business profile and portfolio in minutes.",
     icon: Briefcase,
   },
@@ -82,7 +82,7 @@ export function HowItWorksSection() {
               Simple &amp; Transparent
             </span>
             <h2 className="mt-3 font-display text-3xl font-bold text-plum-950 sm:text-4xl">
-              How SNVORA Works
+              How SNVIBE Works
             </h2>
             <p className="mt-2 max-w-xl text-sm text-slate-600 sm:text-base">
               Seamless workflows crafted for both families planning milestone celebrations

@@ -95,7 +95,7 @@ export function CustomerAuthPanel({
     <div className="mx-auto w-full max-w-md rounded-3xl border border-lavender-200 bg-white p-7 shadow-card-hover sm:p-8">
       <div className="inline-flex items-center gap-1.5 rounded-full bg-lavender-100 px-3 py-1 text-xs font-semibold text-plum-800">
         <Sparkles className="h-3.5 w-3.5 text-gold-500" />
-        <span>SNVORA Account</span>
+        <span>SNVIBE Account</span>
       </div>
 
       <h1 className="mt-3 font-display text-3xl font-bold text-plum-950">
@@ -247,7 +247,7 @@ export function CustomerAuthPanel({
           {loading ? (
             "Please wait..."
           ) : mode === "login" ? (
-            "Sign In to SNVORA"
+            "Sign In to SNVIBE"
           ) : (
             <>
               <UserPlus className="h-4 w-4" />

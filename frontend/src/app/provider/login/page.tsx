@@ -128,7 +128,7 @@ export default function ProviderLoginPage() {
             )}
 
           <p className="mt-5 text-center text-xs text-slate-600">
-            New to SNVORA?{" "}
+            New to SNVIBE?{" "}
             <Link
               href="/become-a-provider"
               className="font-semibold text-plum-800 underline"

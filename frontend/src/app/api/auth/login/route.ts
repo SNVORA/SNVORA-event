@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     if (!auth.ok) {
       if (auth.reason === "suspended") {
         return NextResponse.json(
-          { error: "Your account has been suspended. Please contact SNVORA support." },
+          { error: "Your account has been suspended. Please contact SNVIBE support." },
           { status: 403 }
         );
       }

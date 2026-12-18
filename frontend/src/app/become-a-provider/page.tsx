@@ -16,7 +16,7 @@ export default async function BecomeAProviderPage() {
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-white/10 px-4 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-gold-300">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Grow Your Business With SNVORA</span>
+              <span>Grow Your Business With SNVIBE</span>
             </div>
             <h1 className="mt-4 font-display text-4xl font-bold leading-tight sm:text-6xl">
               Your Talent. Your Business. Our Platform.
@@ -52,7 +52,7 @@ export default async function BecomeAProviderPage() {
                 Flat 2% Deal Commission
               </h3>
               <p className="mt-1 text-xs text-lavender-100/85">
-                On a ₹50,000 deal, SNVORA takes just ₹1,000 and you keep ₹49,000.
+                On a ₹50,000 deal, SNVIBE takes just ₹1,000 and you keep ₹49,000.
               </p>
             </div>
             <div className="rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur">
@@ -77,7 +77,7 @@ export default async function BecomeAProviderPage() {
           <aside className="space-y-5 lg:col-span-4">
             <div className="rounded-3xl border border-lavender-200 bg-white p-6 shadow-card">
               <h3 className="font-display text-2xl font-bold text-plum-950">
-                Why Providers Love SNVORA
+                Why Providers Love SNVIBE
               </h3>
               <ul className="mt-4 space-y-3 text-sm text-slate-600">
                 <li className="flex items-start gap-2.5">

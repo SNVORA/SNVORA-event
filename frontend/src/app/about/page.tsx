@@ -9,13 +9,13 @@ export default function AboutPage() {
         <div className="snvora-container max-w-4xl">
           <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-white/10 px-4 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-gold-300">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>About SNVORA</span>
+            <span>About SNVIBE</span>
           </div>
           <h1 className="mt-4 font-display text-4xl font-bold leading-tight sm:text-6xl">
             Every Celebration, One Destination.
           </h1>
           <p className="mt-4 text-base leading-relaxed text-lavender-100/90 sm:text-lg">
-            SNVORA was founded with a clear mission: to make planning weddings,
+            SNVIBE was founded with a clear mission: to make planning weddings,
             festivals, milestone birthdays, and corporate gatherings across India
             effortless, transparent, and joyful — while empowering talented event
             professionals to grow sustainable businesses.
@@ -37,12 +37,12 @@ export default function AboutPage() {
               Families planning an Indian celebration traditionally spend months
               chasing scattered references for caterers, mandap decorators,
               photographers, makeup artists, mehndi artists, DJs, planners, and
-              venues. SNVORA brings every specialist under one curated, trustworthy
+              venues. SNVIBE brings every specialist under one curated, trustworthy
               roof.
             </p>
             <p className="mt-4 text-sm leading-relaxed text-slate-600 sm:text-base">
               Launching across West Bengal — including Kolkata, Asansol, Durgapur,
-              Bardhaman, Howrah, and Kharagpur — SNVORA is built to expand rapidly
+              Bardhaman, Howrah, and Kharagpur — SNVIBE is built to expand rapidly
               into celebration hubs across India.
             </p>
           </div>
@@ -65,7 +65,7 @@ export default function AboutPage() {
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                 Providers pay a flat 2% commission strictly on total agreed deal value
-                generated through SNVORA.
+                generated through SNVIBE.
               </p>
             </div>
             <div className="rounded-2xl border border-lavender-200 bg-lavender-50/60 p-5">

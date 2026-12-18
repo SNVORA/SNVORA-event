@@ -14,7 +14,7 @@ import {
 const GENERIC_REGISTER_RESPONSE = {
   requiresVerification: true,
   message:
-    "Please check your email inbox for next steps to verify your address and sign in to SNVORA.",
+    "Please check your email inbox for next steps to verify your address and sign in to SNVIBE.",
 };
 
 export async function POST(request: Request) {

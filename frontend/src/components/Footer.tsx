@@ -26,7 +26,7 @@ export function Footer() {
             </p>
             <div className="flex items-center gap-3 pt-1">
               <a
-                href={`https://wa.me/${whatsappNumber}?text=Hello%20SNVORA%2C%20I%20would%20like%20help%20planning%20an%20event.`}
+                href={`https://wa.me/${whatsappNumber}?text=Hello%20SNVIBE%2C%20I%20would%20like%20help%20planning%20an%20event.`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/30 bg-plum-900 px-3.5 py-1.5 text-xs font-medium text-gold-300 transition hover:bg-plum-800"
@@ -103,7 +103,7 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/about" className="hover:text-gold-300">
-                  About SNVORA
+                  About SNVIBE
                 </Link>
               </li>
               <li>
@@ -150,7 +150,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-plum-800/60 pt-6 text-xs text-lavender-300/70 sm:flex-row">
-          <p>© {new Date().getFullYear()} SNVORA Technologies Pvt. Ltd. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} SNVIBE Technologies Pvt. Ltd. All rights reserved.</p>
           <p>Crafted for Indian Celebrations • Every Celebration, One Destination</p>
         </div>
       </div>

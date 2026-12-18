@@ -19,7 +19,7 @@ export default function RouteError({
     <div className="snvora-container py-20 text-center">
       <div className="mx-auto max-w-md rounded-3xl border border-lavender-200 bg-white p-8 shadow-card">
         <p className="text-xs font-bold uppercase tracking-widest text-plum-700">
-          SNVORA
+          SNVIBE
         </p>
         <h1 className="mt-2 font-display text-3xl font-bold text-plum-950">
           Something went wrong

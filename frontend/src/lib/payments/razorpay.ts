@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 /**
- * SNVORA Razorpay Integration Architecture (Gateway-Ready)
+ * SNVIBE Razorpay Integration Architecture (Gateway-Ready)
  *
  * No fake payments are processed here. When RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET
  * are configured in `.env.local`, this module prepares real Razorpay order payloads

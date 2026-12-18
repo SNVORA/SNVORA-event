@@ -25,26 +25,26 @@ const siteUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://snvora.verc
   ""
 );
 const siteDescription =
-  "Discover vetted Indian wedding & event professionals — caterers, decorators, photographers, makeup artists, mehndi artists, DJs, planners, and heritage venues on SNVORA.";
+  "Discover vetted Indian wedding & event professionals — caterers, decorators, photographers, makeup artists, mehndi artists, DJs, planners, and heritage venues on SNVIBE.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "SNVORA | Every Celebration, One Destination.",
-    template: "%s | SNVORA",
+    default: "SNVIBE | Every Celebration, One Destination.",
+    template: "%s | SNVIBE",
   },
   description: siteDescription,
   openGraph: {
     type: "website",
-    siteName: "SNVORA",
+    siteName: "SNVIBE",
     locale: "en_IN",
-    title: "SNVORA | Every Celebration, One Destination.",
+    title: "SNVIBE | Every Celebration, One Destination.",
     description: siteDescription,
     images: [{ url: "/images/hero-celebration.jpg", width: 1376, height: 768 }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "SNVORA | Every Celebration, One Destination.",
+    title: "SNVIBE | Every Celebration, One Destination.",
     description: siteDescription,
     images: ["/images/hero-celebration.jpg"],
   },

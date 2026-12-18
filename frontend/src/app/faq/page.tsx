@@ -6,19 +6,19 @@ import { ChevronDown, HelpCircle } from "lucide-react";
 
 const FAQS = [
   {
-    q: "How does SNVORA help customers plan events?",
-    a: "SNVORA brings verified caterers, decorators, photographers, makeup artists, mehndi artists, DJs, wedding planners, and banquet venues together in one marketplace. You can filter by city, budget, ratings, and availability, compare real portfolios, and send direct booking requests.",
+    q: "How does SNVIBE help customers plan events?",
+    a: "SNVIBE brings verified caterers, decorators, photographers, makeup artists, mehndi artists, DJs, wedding planners, and banquet venues together in one marketplace. You can filter by city, budget, ratings, and availability, compare real portfolios, and send direct booking requests.",
   },
   {
-    q: "How does SNVORA's 2% commission model work?",
-    a: "SNVORA charges a flat 2% commission on the TOTAL agreed deal amount for every successful deal generated through the platform — never just on the advance payment. For example, on a ₹50,000 deal, SNVORA's 2% commission is ₹1,000 and the provider's net payable is ₹49,000 (before any other applicable charges).",
+    q: "How does SNVIBE's 2% commission model work?",
+    a: "SNVIBE charges a flat 2% commission on the TOTAL agreed deal amount for every successful deal generated through the platform — never just on the advance payment. For example, on a ₹50,000 deal, SNVIBE's 2% commission is ₹1,000 and the provider's net payable is ₹49,000 (before any other applicable charges).",
   },
   {
     q: "Is there any fee for customers to browse or request bookings?",
-    a: "No. Creating a customer account, comparing portfolios, saving favourite providers, and sending booking enquiries on SNVORA is completely free for customers.",
+    a: "No. Creating a customer account, comparing portfolios, saving favourite providers, and sending booking enquiries on SNVIBE is completely free for customers.",
   },
   {
-    q: "How do service providers join SNVORA?",
+    q: "How do service providers join SNVIBE?",
     a: "Click 'Become a Provider' in the navigation bar, complete your studio details, upload portfolio photographs, add starting pricing and packages, and submit. Our admin team reviews and approves verified profiles quickly.",
   },
   {
@@ -27,7 +27,7 @@ const FAQS = [
   },
   {
     q: "How are online payments handled?",
-    a: "SNVORA is architected for Razorpay integration. Once Razorpay credentials are configured by the platform administrator, verified deals support seamless checkout with server-side signature verification.",
+    a: "SNVIBE is architected for Razorpay integration. Once Razorpay credentials are configured by the platform administrator, verified deals support seamless checkout with server-side signature verification.",
   },
 ];
 
@@ -46,7 +46,7 @@ export default function FaqPage() {
             Frequently Asked Questions
           </h1>
           <p className="mt-2 text-sm text-lavender-100/90 sm:text-base">
-            Clear answers about bookings, provider onboarding, and SNVORA&apos;s
+            Clear answers about bookings, provider onboarding, and SNVIBE&apos;s
             transparent 2% commission structure.
           </p>
         </div>
@@ -88,7 +88,7 @@ export default function FaqPage() {
             Still have a question?
           </p>
           <p className="mt-1 text-sm text-slate-600">
-            Reach out to the SNVORA support desk anytime.
+            Reach out to the SNVIBE support desk anytime.
           </p>
           <Link href="/contact" className="snvora-btn-primary mt-4">
             Contact Support

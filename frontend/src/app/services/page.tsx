@@ -27,7 +27,7 @@ export default async function ExploreServicesPage() {
         <div className="snvora-container">
           <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/35 bg-white/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-widest text-gold-300">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>SNVORA Marketplace</span>
+            <span>SNVIBE Marketplace</span>
           </div>
           <h1 className="mt-3 font-display text-4xl font-bold sm:text-5xl">
             Explore All Event Services

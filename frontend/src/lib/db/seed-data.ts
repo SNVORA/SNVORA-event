@@ -10,7 +10,7 @@ export function createInitialSeedData(): DatabaseSchema {
   const seedUsers: Array<Omit<UserRecord, "emailVerified" | "tokenVersion">> = [
     {
       id: "usr-admin-1",
-      fullName: "Aarav Mehta (SNVORA Admin)",
+      fullName: "Aarav Mehta (SNVIBE Admin)",
       email: "admin@snvora.in",
       phone: "+91 98200 10001",
       passwordHash: demoAdminHash,
@@ -590,7 +590,7 @@ export function createInitialSeedData(): DatabaseSchema {
       city: "Delhi NCR",
       address: "Chhatarpur Enclave, Phase 2, New Delhi 110074",
       description:
-        "Boutique floral & lighting stylists applying for verified SNVORA marketplace listing.",
+        "Boutique floral & lighting stylists applying for verified SNVIBE marketplace listing.",
       yearsExperience: 5,
       startingPrice: 40000,
       profileImage: "/images/service-decoration.jpg",
@@ -782,7 +782,7 @@ export function createInitialSeedData(): DatabaseSchema {
       subject: "Need custom Jain menu confirmation for Jaipur wedding",
       category: "booking_support",
       message:
-        "Could the SNVORA concierge help coordinate a tasting session with Rajputana Royal Feasts next week?",
+        "Could the SNVIBE concierge help coordinate a tasting session with Rajputana Royal Feasts next week?",
       status: "open",
       createdAt: "2026-12-01T12:15:00.000Z",
       updatedAt: "2026-12-01T12:15:00.000Z",

@@ -42,7 +42,7 @@ const WHY_CHOOSE_ITEMS = [
   },
   {
     title: "Transparent Deal Pricing",
-    desc: "Clear starting packages and full deal visibility, backed by a flat 2% SNVORA platform commission model.",
+    desc: "Clear starting packages and full deal visibility, backed by a flat 2% SNVIBE platform commission model.",
     icon: BadgeIndianRupee,
   },
   {
@@ -88,7 +88,7 @@ export default async function HomePage() {
 
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-lavender-100/90 sm:text-xl">
               Discover talented event professionals and bring your celebrations to life
-              with SNVORA.
+              with SNVIBE.
             </p>
 
             {/* Search Bar */}
@@ -149,7 +149,7 @@ export default async function HomePage() {
                 Curated Categories
               </span>
               <h2 className="mt-2 font-display text-3xl font-bold text-plum-950 sm:text-4xl">
-                Popular Services on SNVORA
+                Popular Services on SNVIBE
               </h2>
               <p className="mt-2 max-w-2xl text-sm text-slate-600 sm:text-base">
                 Every professional you need for weddings, sangeets, receptions, milestone
@@ -202,7 +202,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* HOW SNVORA WORKS */}
+      {/* HOW SNVIBE WORKS */}
       <HowItWorksSection />
 
       {/* FEATURED SERVICE PROVIDERS */}
@@ -244,7 +244,7 @@ export default async function HomePage() {
           <div className="grid items-center gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <span className="inline-flex items-center gap-2 rounded-full border border-gold-400/40 bg-white/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-widest text-gold-300">
-                Grow Your Business With SNVORA
+                Grow Your Business With SNVIBE
               </span>
               <h2 className="mt-4 font-display text-3xl font-bold sm:text-5xl">
                 Your Talent. Your Business. Our Platform.
@@ -300,7 +300,7 @@ export default async function HomePage() {
                     <span className="font-bold text-white">₹50,000</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-lavender-200">SNVORA Commission (2%)</span>
+                    <span className="text-lavender-200">SNVIBE Commission (2%)</span>
                     <span className="font-semibold text-gold-300">− ₹1,000</span>
                   </div>
                   <div className="flex justify-between border-t border-white/15 pt-3 text-base font-bold">
@@ -310,7 +310,7 @@ export default async function HomePage() {
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-lavender-200/80">
                   Commission is calculated solely on the agreed total deal value when a
-                  successful deal is booked through SNVORA.
+                  successful deal is booked through SNVIBE.
                 </p>
               </div>
             </div>
@@ -318,15 +318,15 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* WHY CHOOSE SNVORA */}
+      {/* WHY CHOOSE SNVIBE */}
       <section className="py-20">
         <div className="snvora-container">
           <div className="mx-auto max-w-2xl text-center">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-plum-700">
-              The SNVORA Advantage
+              The SNVIBE Advantage
             </span>
             <h2 className="mt-2 font-display text-3xl font-bold text-plum-950 sm:text-4xl">
-              Why Choose SNVORA?
+              Why Choose SNVIBE?
             </h2>
             <p className="mt-3 text-sm text-slate-600 sm:text-base">
               Designed from the ground up to remove the chaos of Indian event planning
@@ -366,7 +366,7 @@ export default async function HomePage() {
             <div className="absolute -bottom-24 -right-24 h-64 w-64 rounded-full bg-gold-400/20 blur-3xl" />
             <div className="relative z-10 mx-auto max-w-2xl">
               <p className="text-xs font-bold uppercase tracking-[0.22em] text-gold-300">
-                SNVORA • Every Celebration, One Destination
+                SNVIBE • Every Celebration, One Destination
               </p>
               <h2 className="mt-3 font-display text-3xl font-bold sm:text-5xl">
                 Your Celebration Deserves the Best.

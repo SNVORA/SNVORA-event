@@ -69,7 +69,7 @@ export default function ContactPage() {
             Customer &amp; Partner Support
           </p>
           <h1 className="mt-2 font-display text-4xl font-bold sm:text-5xl">
-            Contact SNVORA
+            Contact SNVIBE
           </h1>
           <p className="mt-3 text-sm text-lavender-100/90 sm:text-base">
             Have questions about a celebration booking, provider onboarding, or our 2%
@@ -193,7 +193,7 @@ export default function ContactPage() {
             </h3>
             <div className="mt-5 space-y-4">
               <a
-                href={`https://wa.me/${whatsappNumber}?text=Hello%20SNVORA%20Team%2C%20I%20need%20assistance%20with%20my%20event.`}
+                href={`https://wa.me/${whatsappNumber}?text=Hello%20SNVIBE%20Team%2C%20I%20need%20assistance%20with%20my%20event.`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 transition hover:bg-emerald-100/70"

@@ -71,7 +71,7 @@ function VerifyEmailInner() {
         <span>Email Verification</span>
       </div>
       <h1 className="mt-3 font-display text-3xl font-bold text-plum-950">
-        Verify Your SNVORA Email
+        Verify Your SNVIBE Email
       </h1>
 
       {verifying && (

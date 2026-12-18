@@ -165,7 +165,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-0.5 text-xs text-lavender-100 backdrop-blur">
                     <CheckCircle2 className="h-3.5 w-3.5 text-gold-300" />
-                    <span>Verified on SNVORA</span>
+                    <span>Verified on SNVIBE</span>
                   </span>
                 </div>
                 <h1 className="mt-2 font-display text-3xl font-bold sm:text-4xl">
@@ -308,7 +308,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
             </h2>
             {reviews.length === 0 ? (
               <p className="mt-3 text-sm text-slate-500">
-                No reviews yet. Complete a booking through SNVORA to leave the first
+                No reviews yet. Complete a booking through SNVIBE to leave the first
                 verified review!
               </p>
             ) : (
@@ -491,7 +491,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
                 />
               </div>
 
-              {/* Transparent 2% SNVORA Commission Summary */}
+              {/* Transparent 2% SNVIBE Commission Summary */}
               <CommissionBreakdownCard
                 totalDealAmount={dealAmount}
                 title="Transparent Deal Summary (2% Platform Fee)"
@@ -534,7 +534,7 @@ export function ProviderProfileClient({ provider, reviews }: Props) {
 
               <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-slate-500">
                 <ShieldCheck className="h-3.5 w-3.5 text-plum-700" />
-                <span>Transparent 2% SNVORA fee • Verified booking workflow</span>
+                <span>Transparent 2% SNVIBE fee • Verified booking workflow</span>
               </p>
             </form>
           </div>

@@ -19,7 +19,7 @@ export default function GlobalError({
       <body className="flex min-h-screen items-center justify-center bg-slate-50 p-6 text-slate-900">
         <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
           <p className="text-xs font-bold uppercase tracking-widest text-purple-900">
-            SNVORA
+            SNVIBE
           </p>
           <h1 className="mt-2 text-2xl font-bold">Unexpected error</h1>
           <p className="mt-2 text-sm text-slate-600">

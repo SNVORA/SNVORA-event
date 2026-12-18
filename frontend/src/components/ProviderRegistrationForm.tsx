@@ -170,7 +170,7 @@ export function ProviderRegistrationForm({
         Provider Onboarding Form
       </h2>
       <p className="mt-1 text-sm text-slate-600">
-        Complete your business profile below. Once reviewed by SNVORA Admin, your
+        Complete your business profile below. Once reviewed by SNVIBE Admin, your
         listing goes live across India.
       </p>
 
@@ -468,9 +468,9 @@ export function ProviderRegistrationForm({
 
       <div className="mt-7 flex flex-col items-start justify-between gap-4 border-t border-lavender-100 pt-6 sm:flex-row sm:items-center">
         <p className="text-xs text-slate-500">
-          By registering, you agree to SNVORA&apos;s flat{" "}
+          By registering, you agree to SNVIBE&apos;s flat{" "}
           <strong className="text-plum-900">2% platform commission</strong> on
-          successful deals generated via SNVORA.
+          successful deals generated via SNVIBE.
         </p>
         <button
           type="submit"

@@ -1,8 +1,8 @@
 /**
- * SNVORA 2% Commission Engine
+ * SNVIBE 2% Commission Engine
  *
  * Business Rule:
- * SNVORA charges a flat 2% commission on the TOTAL AGREED DEAL AMOUNT
+ * SNVIBE charges a flat 2% commission on the TOTAL AGREED DEAL AMOUNT
  * for every successful deal generated through the platform (never only on advance).
  */
 

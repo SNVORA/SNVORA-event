@@ -9,7 +9,7 @@ interface Props {
 
 export function CommissionBreakdownCard({
   totalDealAmount,
-  title = "SNVORA Deal & 2% Commission Breakdown",
+  title = "SNVIBE Deal & 2% Commission Breakdown",
   compact = false,
 }: Props) {
   const breakdown = calculateCommission(totalDealAmount);
@@ -33,7 +33,7 @@ export function CommissionBreakdownCard({
           </span>
         </div>
         <div className="flex items-center justify-between text-slate-600">
-          <span>SNVORA Platform Commission (2%)</span>
+          <span>SNVIBE Platform Commission (2%)</span>
           <span className="font-semibold text-plum-800">
             − {formatINR(breakdown.commissionAmount)}
           </span>

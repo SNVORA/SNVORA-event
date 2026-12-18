@@ -157,7 +157,7 @@ export default function ProviderDashboardPage() {
       const preview = calculateCommission(dealAmount);
       if (
         !window.confirm(
-          `Accept ${booking.bookingCode} at ${formatINR(preview.totalDealAmount)}?\nSNVORA 2% fee: ${formatINR(preview.commissionAmount)}\nYour Net: ${formatINR(preview.providerNetAmount)}`
+          `Accept ${booking.bookingCode} at ${formatINR(preview.totalDealAmount)}?\nSNVIBE 2% fee: ${formatINR(preview.commissionAmount)}\nYour Net: ${formatINR(preview.providerNetAmount)}`
         )
       ) {
         return;
@@ -376,7 +376,7 @@ export default function ProviderDashboardPage() {
           <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             Your business profile is currently <strong>pending admin approval</strong>.
             You can upload portfolio images and configure packages right now; once
-            approved by SNVORA Admin, customers can discover and book you.
+            approved by SNVIBE Admin, customers can discover and book you.
           </div>
         )}
 
@@ -413,7 +413,7 @@ export default function ProviderDashboardPage() {
           </div>
           <div className="rounded-2xl border border-lavender-200 bg-white p-5 shadow-card">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              SNVORA Commission (2%)
+              SNVIBE Commission (2%)
             </p>
             <p className="mt-1 font-display text-3xl font-bold text-plum-800">
               {formatINR(totalCommission)}
@@ -598,7 +598,7 @@ export default function ProviderDashboardPage() {
               Earnings &amp; 2% Commission Ledger
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Every accepted, confirmed, and completed deal records SNVORA&apos;s 2%
+              Every accepted, confirmed, and completed deal records SNVIBE&apos;s 2%
               commission on the total agreed deal amount.
             </p>
 
@@ -609,7 +609,7 @@ export default function ProviderDashboardPage() {
                     <th className="py-3 pr-4">Booking</th>
                     <th className="py-3 pr-4">Customer</th>
                     <th className="py-3 pr-4">Total Deal</th>
-                    <th className="py-3 pr-4">SNVORA (2%)</th>
+                    <th className="py-3 pr-4">SNVIBE (2%)</th>
                     <th className="py-3 pr-4">Net Payable</th>
                     <th className="py-3 pr-4">Deal Status</th>
                     <th className="py-3">Settlement</th>

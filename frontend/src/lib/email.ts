@@ -16,7 +16,7 @@ export async function sendTransactionalEmail(
 ): Promise<{ sent: boolean; provider: "resend" | "dev_log" }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from =
-    process.env.RESEND_FROM_EMAIL?.trim() || "SNVORA <onboarding@resend.dev>";
+    process.env.RESEND_FROM_EMAIL?.trim() || "SNVIBE <onboarding@resend.dev>";
 
   if (!apiKey) {
     if (process.env.NODE_ENV !== "production") {
@@ -68,9 +68,9 @@ export async function sendVerificationEmail(
   const verifyUrl = `${getAppOrigin()}/verify-email?token=${encodeURIComponent(rawToken)}`;
   return sendTransactionalEmail({
     to: email,
-    subject: "Verify your SNVORA email address",
-    text: `Hello ${fullName},\n\nWelcome to SNVORA! Verify your email to book, review, or pay:\n${verifyUrl}\n\nThis link expires in 24 hours.`,
-    html: `<p>Hello ${fullName},</p><p>Welcome to <strong>SNVORA</strong>! Please verify your email address before submitting bookings, reviews, or payments:</p><p><a href="${verifyUrl}">Verify Email Address</a></p><p>This single-use link expires in 24 hours.</p>`,
+    subject: "Verify your SNVIBE email address",
+    text: `Hello ${fullName},\n\nWelcome to SNVIBE! Verify your email to book, review, or pay:\n${verifyUrl}\n\nThis link expires in 24 hours.`,
+    html: `<p>Hello ${fullName},</p><p>Welcome to <strong>SNVIBE</strong>! Please verify your email address before submitting bookings, reviews, or payments:</p><p><a href="${verifyUrl}">Verify Email Address</a></p><p>This single-use link expires in 24 hours.</p>`,
   });
 }
 
@@ -82,9 +82,9 @@ export async function sendPasswordResetEmail(
   const resetUrl = `${getAppOrigin()}/reset-password?token=${encodeURIComponent(rawToken)}`;
   return sendTransactionalEmail({
     to: email,
-    subject: "Reset your SNVORA password",
-    text: `Hello ${fullName},\n\nWe received a password reset request for your SNVORA account. Reset your password here:\n${resetUrl}\n\nThis single-use link expires in 30 minutes. If you did not request this, you can safely ignore this email.`,
-    html: `<p>Hello ${fullName},</p><p>We received a request to reset your SNVORA password. Click below to choose a new password:</p><p><a href="${resetUrl}">Reset Password</a></p><p>This single-use link expires in <strong>30 minutes</strong>. If you did not request this, ignore this email.</p>`,
+    subject: "Reset your SNVIBE password",
+    text: `Hello ${fullName},\n\nWe received a password reset request for your SNVIBE account. Reset your password here:\n${resetUrl}\n\nThis single-use link expires in 30 minutes. If you did not request this, you can safely ignore this email.`,
+    html: `<p>Hello ${fullName},</p><p>We received a request to reset your SNVIBE password. Click below to choose a new password:</p><p><a href="${resetUrl}">Reset Password</a></p><p>This single-use link expires in <strong>30 minutes</strong>. If you did not request this, ignore this email.</p>`,
   });
 }
 
@@ -93,8 +93,8 @@ export async function sendAlreadyRegisteredEmail(email: string) {
   const forgotUrl = `${getAppOrigin()}/forgot-password`;
   return sendTransactionalEmail({
     to: email,
-    subject: "You already have a SNVORA account",
-    text: `Hello,\n\nSomeone tried to register on SNVORA using this email address, and you already have an account with us.\n\nSign in here: ${loginUrl}\nForgot your password? Reset it here: ${forgotUrl}`,
-    html: `<p>Hello,</p><p>Someone tried to create a SNVORA account with this email address, and <strong>you already have an account</strong>.</p><p><a href="${loginUrl}">Sign In to SNVORA</a> or <a href="${forgotUrl}">Reset Your Password</a>.</p>`,
+    subject: "You already have a SNVIBE account",
+    text: `Hello,\n\nSomeone tried to register on SNVIBE using this email address, and you already have an account with us.\n\nSign in here: ${loginUrl}\nForgot your password? Reset it here: ${forgotUrl}`,
+    html: `<p>Hello,</p><p>Someone tried to create a SNVIBE account with this email address, and <strong>you already have an account</strong>.</p><p><a href="${loginUrl}">Sign In to SNVIBE</a> or <a href="${forgotUrl}">Reset Your Password</a>.</p>`,
   });
 }

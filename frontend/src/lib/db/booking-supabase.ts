@@ -341,7 +341,7 @@ export function validateBookingTransition(params: {
       !["enquiry", "pending"].includes(current.status)
     ) {
       return {
-        error: "Deal amount is locked once accepted. Contact SNVORA support for revisions.",
+        error: "Deal amount is locked once accepted. Contact SNVIBE support for revisions.",
         status: 403,
       };
     }

@@ -200,7 +200,7 @@ export default function AdminDashboardPage() {
           Administrator Access Required
         </h1>
         <p className="mt-2 text-sm text-slate-600">
-          Please sign in with an SNVORA Admin account to access platform governance,
+          Please sign in with an SNVIBE Admin account to access platform governance,
           provider approvals, and 2% commission analytics.
         </p>
         <Link href="/login?redirect=/dashboard/admin" className="snvora-btn-primary mt-6">
@@ -239,7 +239,7 @@ export default function AdminDashboardPage() {
         <div className="snvora-container flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-gold-300">
-              SNVORA Command Center
+              SNVIBE Command Center
             </p>
             <h1 className="mt-1 font-display text-3xl font-bold sm:text-4xl">
               Administrator Dashboard
@@ -396,7 +396,7 @@ export default function AdminDashboardPage() {
                 </div>
                 <div className="rounded-xl bg-emerald-50 p-4">
                   <p className="text-xs uppercase text-emerald-800">
-                    Total SNVORA 2% Commission Earned
+                    Total SNVIBE 2% Commission Earned
                   </p>
                   <p className="mt-1 font-display text-3xl font-bold text-emerald-700">
                     {formatINR(data.stats.totalCommissionRevenue)}
@@ -528,7 +528,7 @@ export default function AdminDashboardPage() {
                     <th className="py-3 pr-4">Provider</th>
                     <th className="py-3 pr-4">Customer</th>
                     <th className="py-3 pr-4">Deal Value</th>
-                    <th className="py-3 pr-4">SNVORA 2%</th>
+                    <th className="py-3 pr-4">SNVIBE 2%</th>
                     <th className="py-3 pr-4">Provider Net</th>
                     <th className="py-3">Settlement Action</th>
                   </tr>
@@ -951,14 +951,14 @@ export default function AdminDashboardPage() {
               </h3>
               <ol className="mt-4 list-decimal space-y-2.5 pl-4 text-sm text-slate-700">
                 <li>
-                  Open <strong>/login</strong> on your SNVORA website.
+                  Open <strong>/login</strong> on your SNVIBE website.
                 </li>
                 <li>
                   Type your <strong>Admin Login Email</strong> and{" "}
                   <strong>Admin Password</strong> into the normal Login form.
                 </li>
                 <li>
-                  Click <strong>Sign In to SNVORA</strong> — the system automatically
+                  Click <strong>Sign In to SNVIBE</strong> — the system automatically
                   detects your <code>admin</code> role and opens{" "}
                   <strong>/dashboard/admin</strong>!
                 </li>

@@ -5,7 +5,7 @@ export default function PrivacyPolicyPage() {
         <div className="snvora-container max-w-3xl">
           <h1 className="font-display text-4xl font-bold">Privacy Policy</h1>
           <p className="mt-2 text-xs text-lavender-200">
-            Effective Date: December 2026 • SNVORA Technologies Pvt. Ltd.
+            Effective Date: December 2026 • SNVIBE Technologies Pvt. Ltd.
           </p>
         </div>
       </section>
@@ -16,7 +16,7 @@ export default function PrivacyPolicyPage() {
             1. Information We Collect
           </h2>
           <p className="mt-2">
-            SNVORA collects account registration details (name, email, mobile number,
+            SNVIBE collects account registration details (name, email, mobile number,
             city), event booking specifications, and service provider business
             portfolios solely to connect customers and event professionals.
           </p>
